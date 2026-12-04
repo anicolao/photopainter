@@ -10,6 +10,10 @@
 #include "nvs_flash.h"
 #include "mdns.h"
 #include "pmic.h"
+#include "cloud.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "esp_idf_version.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -33,6 +37,65 @@ static void start_mdns(void) {
     mdns_service_add(NULL, "_photopainter", "_tcp", 80, NULL, 0);
 }
 
+static const char *reset_reason(void) {
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power-on";
+    case ESP_RST_EXT: return "external";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "interrupt watchdog";
+    case ESP_RST_TASK_WDT: return "task watchdog";
+    case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_DEEPSLEEP: return "deep-sleep wake";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_USB: return "usb";
+    case ESP_RST_JTAG: return "jtag";
+    default: return "unknown";
+    }
+}
+
+static void add_power(cJSON *d) {
+    int mv = pmic_battery_mv(), pct = pmic_battery_percent();
+    if (mv > 0) cJSON_AddNumberToObject(d, "batteryMv", mv);
+    if (pct >= 0) cJSON_AddNumberToObject(d, "batteryPercent", pct);
+    cJSON_AddBoolToObject(d, "vbus", pmic_vbus_present());
+    cJSON_AddBoolToObject(d, "charging", pmic_charging());
+}
+
+/* Status heartbeat contents (called by the cloud task every 15 minutes). */
+void cloud_fill_status(cJSON *d) {
+    add_power(d);
+    wifi_ap_record_t ap;
+    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) cJSON_AddNumberToObject(d, "rssi", ap.rssi);
+    cJSON_AddNumberToObject(d, "freeHeap", esp_get_free_heap_size());
+}
+
+static void report_boot(void) {
+    cJSON *d = cJSON_CreateObject();
+    cJSON_AddStringToObject(d, "deviceId", g_device_id);
+    cJSON_AddStringToObject(d, "fw", FW_VERSION);
+    cJSON_AddStringToObject(d, "idf", esp_get_idf_version());
+    cJSON_AddStringToObject(d, "resetReason", reset_reason());
+    add_power(d);
+    cJSON *disp = cJSON_AddObjectToObject(d, "display");
+    cJSON_AddNumberToObject(disp, "width", 800);
+    cJSON_AddNumberToObject(disp, "height", 480);
+    cJSON_AddStringToObject(disp, "palette", "spectra6");
+    cloud_event("boot", d);
+}
+
+static void report_wifi(const char *ssid, const char *ip, int64_t connect_us) {
+    cJSON *d = cJSON_CreateObject();
+    wifi_ap_record_t ap = {0};
+    esp_wifi_sta_get_ap_info(&ap);
+    cJSON_AddStringToObject(d, "ssid", ssid);
+    cJSON_AddNumberToObject(d, "rssi", ap.rssi);
+    cJSON_AddNumberToObject(d, "channel", ap.primary);
+    cJSON_AddStringToObject(d, "ip", ip);
+    cJSON_AddNumberToObject(d, "connectMs", (double)(connect_us / 1000));
+    cloud_event("wifiConnected", d);
+}
+
 static bool visible(const scan_entry_t *scan, int n, const char *ssid) {
     for (int i = 0; i < n; i++)
         if (strcmp(scan[i].ssid, ssid) == 0) return true;
@@ -42,8 +105,10 @@ static bool visible(const scan_entry_t *scan, int n, const char *ssid) {
 void app_main(void) {
     ESP_LOGI(TAG, "PhotoPainter firmware %s", FW_VERSION);
     nvs_init();
+    cloud_init();  /* queue events/log lines from here on; delivered once online */
     pmic_init();   /* panel power rails must be on before any refresh */
     wifi_mgr_init();
+    report_boot();
 
     static saved_net_t saved[MAX_SAVED];
     static scan_entry_t scan[MAX_SCAN];
@@ -65,10 +130,18 @@ void app_main(void) {
             for (int i = 0; i < n_saved; i++) {
                 if (strcmp(scan[s].ssid, saved[i].ssid) != 0) continue;
                 uint8_t r = 0;
+                int64_t t0 = esp_timer_get_time();
                 if (wifi_mgr_connect(saved[i].ssid, saved[i].pass, 20000, &r)) {
                     char ip[16];
                     wifi_mgr_ip(ip, sizeof(ip));
                     ESP_LOGI(TAG, "online: '%s' %s", saved[i].ssid, ip);
+                    report_wifi(saved[i].ssid, ip, esp_timer_get_time() - t0);
+                    char note[160];
+                    if (netstore_get_str("note", note, sizeof(note))) {
+                        cloud_log('I', "setup", note);
+                        netstore_set_str("note", "");
+                    }
+                    cloud_start();
                     start_mdns();
                     portal_set_scan(scan, n_scan);
                     portal_start(false);

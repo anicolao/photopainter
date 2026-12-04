@@ -1,0 +1,35 @@
+/*
+ * Event reporting to the PhotoPainter admin site (Firestore, anonymous auth).
+ *
+ * The frame's identity is a Firebase anonymous user whose UID is the frame ID;
+ * its refresh token persists in NVS. Events are queued in RAM from boot and
+ * delivered once cloud_start() is called with network access. Each event is
+ * created with a client-chosen ID and `exists: false`, so a retry after a lost
+ * acknowledgement cannot duplicate it.
+ *
+ * Only facts go here: observations and log lines, never derived state.
+ */
+#pragma once
+#include <stdbool.h>
+#include "cJSON.h"
+
+#define CLOUD_ADMIN_URL "https://anicolao.github.io/photopainter/"
+
+/* Create the queue and capture ESP_LOG warnings/errors. Call early in boot. */
+void cloud_init(void);
+/* Begin delivering (after Wi-Fi is up). Also starts SNTP and a status heartbeat. */
+void cloud_start(void);
+
+/* Queue an event for the `events` collection (boot, wifiConnected, displayRefreshed).
+ * Takes ownership of data. */
+void cloud_event(const char *type, cJSON *data);
+/* Queue a `telemetry` record (status). Takes ownership of data. */
+void cloud_telemetry(const char *type, cJSON *data);
+/* Queue a log line (level 'E','W','I'). */
+void cloud_log(char level, const char *tag, const char *message);
+
+/* Frame ID (anonymous UID) once known, else "". */
+const char *cloud_frame_id(void);
+
+/* Supplied by the application: fills a status heartbeat. */
+void cloud_fill_status(cJSON *data);

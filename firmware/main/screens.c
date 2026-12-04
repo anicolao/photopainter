@@ -3,6 +3,8 @@
 #include <string.h>
 #include "gfx.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "cloud.h"
 
 static const char *TAG = "screen";
 
@@ -16,13 +18,17 @@ static bool already_shown(const char *sig) {
     return false;
 }
 
-static void show(const char *sig) {
-    if (epd_init() != ESP_OK) {
-        ESP_LOGE(TAG, "display init failed");
-        return;
-    }
-    if (epd_refresh() == ESP_OK) netstore_set_str("last_screen", sig);
+static void show(const char *screen, const char *sig) {
+    int64_t t0 = esp_timer_get_time();
+    bool ok = epd_init() == ESP_OK && epd_refresh() == ESP_OK;
+    if (ok) netstore_set_str("last_screen", sig);
+    else ESP_LOGE(TAG, "display refresh failed");
     epd_sleep();
+    cJSON *d = cJSON_CreateObject();
+    cJSON_AddStringToObject(d, "screen", screen);
+    cJSON_AddBoolToObject(d, "ok", ok);
+    cJSON_AddNumberToObject(d, "durationMs", (double)((esp_timer_get_time() - t0) / 1000));
+    cloud_event("displayRefreshed", d);
 }
 
 static void footer(void) {
@@ -90,7 +96,7 @@ void screen_setup(const setup_info_t *in) {
 
     snprintf(buf, sizeof(buf), "showing setup screen (%s)", g_ap_ssid);
     ESP_LOGI(TAG, "%s", buf);
-    show(sig);
+    show("setup", sig);
 }
 
 void screen_connected(const char *ssid, const char *ip) {
@@ -109,11 +115,13 @@ void screen_connected(const char *ssid, const char *ip) {
     gfx_text(&font_sans20, 24, y, "Manage this display at", EPD_BLACK); y += 26;
     gfx_text(&font_mono28, 24, y, url, EPD_BLUE);                    y += 36;
     gfx_text(&font_mono28, 24, y, host, EPD_BLUE);                   y += 52;
+    gfx_text(&font_sans20, 24, y, "Fleet admin & health:", EPD_BLACK); y += 26;
+    gfx_text(&font_sans20, 24, y, "anicolao.github.io/photopainter", EPD_BLUE); y += 40;
     gfx_text_wrapped(&font_sans20, 24, y, 440,
                      "Waiting for content: this firmware does not fetch images yet.", EPD_BLACK);
     int side = gfx_qr(500, 100, 290, url);
     gfx_text(&font_sans20, 500 + (side - gfx_text_width(&font_sans20, "Scan to manage")) / 2,
              100 + side + 2, "Scan to manage", EPD_BLACK);
     footer();
-    show(sig);
+    show("connected", sig);
 }

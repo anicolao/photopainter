@@ -1,0 +1,186 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
+	import { live } from '#lib/live.svelte.ts';
+	import { ago, health } from '#lib/health.ts';
+	import { battery } from '#lib/projection.ts';
+	import { appendUserEvent, watchFrameTelemetry } from '#lib/firebase.ts';
+	import type { DomainEvent, TelemetryEvent } from '#lib/events.ts';
+
+	live.start();
+	const id = $derived(page.url.searchParams.get('id') ?? '');
+	const f = $derived(live.frames.get(id));
+	const history = $derived(live.events.filter((e) => e.frameId === id).toReversed());
+
+	let telemetry = $state<TelemetryEvent[]>([]);
+	let showInfo = $state(false);
+	$effect(() => {
+		if (!id) return;
+		return watchFrameTelemetry(id, 200, (t, err) => {
+			if (!err) telemetry = t;
+		});
+	});
+	const logs = $derived(telemetry.filter((t) => t.type === 'log' && (showInfo || t.data.level !== 'I')));
+
+	let name = $state('');
+	let url = $state('');
+	let busy = $state('');
+	let msg = $state('');
+	// seed the form fields once the frame is known
+	let seeded = '';
+	$effect(() => {
+		if (f && seeded !== f.frameId) {
+			seeded = f.frameId;
+			name = f.name;
+			url = f.contentUrl;
+		}
+	});
+
+	async function save(kind: 'renamed' | 'contentUrlSet') {
+		busy = kind;
+		msg = '';
+		try {
+			if (kind === 'renamed') await appendUserEvent(id, 'renamed', { name: name.trim() });
+			else await appendUserEvent(id, 'contentUrlSet', { url: url.trim() });
+		} catch (e) {
+			msg = (e as Error).message;
+		}
+		busy = '';
+	}
+
+	const validUrl = $derived(url.trim() === '' || /^https?:\/\/.+/.test(url.trim()));
+	const fmt = (ms: number) => new Date(ms).toLocaleString();
+
+	function describe(e: DomainEvent): string {
+		return describeKnown(e) ?? e.type;
+	}
+
+	function describeKnown(e: DomainEvent): string | undefined {
+		switch (e.type) {
+			case 'boot':
+				return `Booted firmware ${e.data.fw}${e.data.resetReason ? ` (reset: ${e.data.resetReason})` : ''}${e.data.batteryPercent !== undefined ? `, battery ${e.data.batteryPercent}%` : ''}`;
+			case 'wifiConnected':
+				return `Joined ${e.data.ssid} as ${e.data.ip}, ${e.data.rssi} dBm${e.data.connectMs ? `, in ${(e.data.connectMs / 1000).toFixed(1)} s` : ''}`;
+			case 'displayRefreshed':
+				return `${e.data.ok ? 'Showed' : 'Failed to show'} ${e.data.screen} screen (${(e.data.durationMs / 1000).toFixed(1)} s)`;
+			case 'renamed':
+				return `Renamed to “${e.data.name}”`;
+			case 'contentUrlSet':
+				return e.data.url ? `Content URL set to ${e.data.url}` : 'Content URL cleared';
+		}
+	}
+</script>
+
+<p><a href={resolve('/')}>← All frames</a></p>
+
+{#if !live.loaded}
+	<p class="mut">Loading…</p>
+{:else if !f}
+	<p>No frame with ID <code>{id}</code> has reported.</p>
+{:else}
+	{@const h = health(f, live.now)}
+	{@const bat = battery(f)}
+	<div class="head">
+		<h1>{f.name}</h1>
+		<span class="pill {h}">{h}</span>
+	</div>
+	<p class="mut">
+		Last seen {ago(f.lastSeen, live.now)} · {f.boots} boot{f.boots === 1 ? '' : 's'} · device {f.deviceId} · ID <code>{f.frameId}</code>
+	</p>
+
+	<div class="cols">
+		<section class="card">
+			<h2>Settings</h2>
+			<label for="name">Name</label>
+			<div class="row">
+				<input id="name" bind:value={name} maxlength="64" />
+				<button disabled={!name.trim() || name.trim() === f.name || busy !== ''} onclick={() => save('renamed')}>Rename</button>
+			</div>
+			<label for="url">Image content URL</label>
+			<div class="row">
+				<input id="url" bind:value={url} maxlength="2048" placeholder="https://…" />
+				<button disabled={!validUrl || url.trim() === f.contentUrl || busy !== ''} onclick={() => save('contentUrlSet')}>Save</button>
+			</div>
+			{#if !validUrl}<p class="bad">Must start with http:// or https://</p>{/if}
+			{#if msg}<p class="bad">{msg}</p>{/if}
+			<p class="mut small">The frame does not fetch content yet; the URL is recorded for when it does.</p>
+		</section>
+
+		<section class="card">
+			<h2>Status</h2>
+			<dl>
+				<dt>Firmware</dt><dd>{f.lastBoot?.data.fw ?? '—'} {f.lastBoot?.data.idf ? `(IDF ${f.lastBoot.data.idf})` : ''}</dd>
+				<dt>Last boot</dt><dd>{f.lastBoot ? `${fmt(f.lastBoot.at)} — ${f.lastBoot.data.resetReason ?? ''}` : '—'}</dd>
+				<dt>Battery</dt>
+				<dd>{#if bat}{bat.percent ?? '?'}% · {bat.mv ? `${(bat.mv / 1000).toFixed(2)} V` : '?'} · {bat.vbus ? (bat.charging ? 'USB, charging' : 'USB') : 'on battery'} <span class="mut">({ago(bat.at, live.now)})</span>{:else}—{/if}</dd>
+				<dt>Wi-Fi</dt><dd>{f.wifi ? `${f.wifi.data.ssid}, ${f.wifi.data.ip}, ${f.wifi.data.rssi} dBm` : '—'}</dd>
+				<dt>Display</dt><dd>{f.lastRefresh ? `${f.lastRefresh.data.screen} (${f.lastRefresh.data.ok ? 'ok' : 'failed'}) ${ago(f.lastRefresh.at, live.now)}` : '—'}</dd>
+				<dt>Heap free</dt><dd>{f.lastStatus?.data.freeHeap ? `${Math.round(f.lastStatus.data.freeHeap / 1024)} KiB` : '—'}</dd>
+			</dl>
+		</section>
+	</div>
+
+	<section class="card">
+		<h2>Event history</h2>
+		<table>
+			<tbody>
+				{#each history as e (e.id)}
+					<tr>
+						<td class="when mut">{fmt(e.receivedAt)}</td>
+						<td class="src {e.source}">{e.source}</td>
+						<td>{describe(e)}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</section>
+
+	<section class="card">
+		<div class="loghead">
+			<h2>Log (latest 200 telemetry records)</h2>
+			<label class="small"><input type="checkbox" bind:checked={showInfo} /> include info</label>
+		</div>
+		{#if logs.length === 0}<p class="mut">Nothing logged.</p>{/if}
+		<table class="log">
+			<tbody>
+				{#each logs as t (t.id)}
+					{#if t.type === 'log'}
+						<tr class="lvl{t.data.level}">
+							<td class="when mut">{fmt(t.receivedAt)}</td>
+							<td>{t.data.level}</td>
+							<td class="mut">{t.data.tag}</td>
+							<td class="msg">{t.data.message}</td>
+						</tr>
+					{/if}
+				{/each}
+			</tbody>
+		</table>
+	</section>
+{/if}
+
+<style>
+	.head { display: flex; align-items: center; gap: 12px; }
+	h1 { font-size: 24px; margin: 0; }
+	code { font-size: 12px; }
+	.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; margin-bottom: 14px; }
+	section.card { margin-bottom: 14px; }
+	label { display: block; font-size: 13px; color: var(--mut); margin: 10px 0 4px; }
+	.row { display: flex; gap: 8px; }
+	.row input { flex: 1; min-width: 0; }
+	.bad { color: var(--bad); font-size: 13px; }
+	.small { font-size: 13px; }
+	dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 14px; }
+	dt { color: var(--mut); }
+	dd { margin: 0; }
+	table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+	td { padding: 5px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+	.when { white-space: nowrap; width: 1%; }
+	.src { font-size: 12px; font-weight: 600; width: 1%; }
+	.src.user { color: var(--acc); }
+	.log td { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
+	.msg { word-break: break-word; }
+	.lvlE td { color: var(--bad); }
+	.lvlW td { color: var(--warn); }
+	.loghead { display: flex; justify-content: space-between; align-items: baseline; }
+	.loghead label { margin: 0; display: flex; gap: 6px; align-items: center; }
+</style>
