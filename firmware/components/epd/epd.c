@@ -137,6 +137,7 @@ void epd_fill(epd_color_t c) {
 }
 
 void epd_set_pixel(int x, int y, epd_color_t c) {
+    if (!s_fb && bus_init() != ESP_OK) return;   /* first drawing call may be this one */
     if ((unsigned)x >= EPD_WIDTH || (unsigned)y >= EPD_HEIGHT) return;
     uint8_t *p = &s_fb[(y * EPD_WIDTH + x) >> 1];
     if (x & 1) *p = (*p & 0xF0) | c;

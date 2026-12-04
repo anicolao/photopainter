@@ -59,7 +59,7 @@
 	function describeKnown(e: DomainEvent): string | undefined {
 		switch (e.type) {
 			case 'boot':
-				return `Booted firmware ${e.data.fw}${e.data.resetReason ? ` (reset: ${e.data.resetReason})` : ''}${e.data.batteryPercent !== undefined ? `, battery ${e.data.batteryPercent}%` : ''}`;
+				return `Booted firmware ${e.data.fw}${e.data.resetReason ? ` (reset: ${e.data.resetReason})` : ''}${e.data.batteryPercent !== undefined ? `, battery ${e.data.batteryPercent}%` : ''}${e.data.crash ? ` — previous run crashed in task ${e.data.crash.task} at ${e.data.crash.pc} (backtrace ${e.data.crash.backtrace}; firmware ELF ${e.data.crash.elf ?? '?'})` : ''}`;
 			case 'wifiConnected':
 				return `Joined ${e.data.ssid} as ${e.data.ip}, ${e.data.rssi} dBm${e.data.connectMs ? `, in ${(e.data.connectMs / 1000).toFixed(1)} s` : ''}`;
 			case 'displayRefreshed':

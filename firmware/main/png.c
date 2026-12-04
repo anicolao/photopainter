@@ -104,6 +104,7 @@ bool png_to_framebuffer(const uint8_t *png, size_t len, char *err, size_t errlen
         }
     }
 
+    if (!epd_framebuffer()) FAIL("no framebuffer");   /* allocates it if nothing has drawn yet */
     for (uint32_t y = 0; y < h; y++) {
         const uint8_t *cur = raw + y * (stride + 1) + 1;
         for (uint32_t x = 0; x < w; x++) {
