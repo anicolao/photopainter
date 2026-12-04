@@ -45,9 +45,25 @@ export interface WifiData {
 }
 
 export interface RefreshData {
+	/** 'setup' | 'connected' | 'content' */
 	screen: string;
 	ok: boolean;
 	durationMs: number;
+	/** content refreshes: what was fetched and shown */
+	url?: string;
+	/** images/<image>: the PNG, if it was small enough to store */
+	image?: string;
+	bytes?: number;
+	fetchMs?: number;
+	/** the server's suggested next fetch (X-Next-Wake-In), seconds */
+	nextWakeInS?: number;
+}
+
+export interface ContentFailedData {
+	url: string;
+	/** HTTP status, or -1 for a transport error */
+	status: number;
+	error: string;
 }
 
 export interface StatusData {
@@ -69,7 +85,9 @@ export interface LogData {
 export type FrameEvent =
 	| (FrameBase & { type: 'boot'; data: BootData })
 	| (FrameBase & { type: 'wifiConnected'; data: WifiData })
-	| (FrameBase & { type: 'displayRefreshed'; data: RefreshData });
+	| (FrameBase & { type: 'displayRefreshed'; data: RefreshData })
+	| (FrameBase & { type: 'contentFailed'; data: ContentFailedData })
+	| (FrameBase & { type: 'contentRecovered'; data: { url: string } });
 
 export type UserEvent =
 	| (Base & { source: 'user'; type: 'renamed'; data: { name: string } })
@@ -134,6 +152,9 @@ export function parseDomainEvent(id: string, d: Raw): DomainEvent | null {
 		return { ...b, type: 'wifiConnected', data: data as unknown as WifiData };
 	if (d.type === 'displayRefreshed' && isStr(data.screen) && typeof data.ok === 'boolean' && isNum(data.durationMs))
 		return { ...b, type: 'displayRefreshed', data: data as unknown as RefreshData };
+	if (d.type === 'contentFailed' && isStr(data.url) && isNum(data.status) && isStr(data.error))
+		return { ...b, type: 'contentFailed', data: data as unknown as ContentFailedData };
+	if (d.type === 'contentRecovered' && isStr(data.url)) return { ...b, type: 'contentRecovered', data: { url: data.url } };
 	return null;
 }
 

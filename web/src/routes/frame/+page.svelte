@@ -3,7 +3,8 @@
 	import { resolve } from '$app/paths';
 	import { live } from '#lib/live.svelte.ts';
 	import { ago, health } from '#lib/health.ts';
-	import { battery } from '#lib/projection.ts';
+	import { battery, displayed } from '#lib/projection.ts';
+	import Displayed from '#lib/Displayed.svelte';
 	import { appendUserEvent, watchFrameTelemetry } from '#lib/firebase.ts';
 	import type { DomainEvent, TelemetryEvent } from '#lib/events.ts';
 
@@ -62,7 +63,13 @@
 			case 'wifiConnected':
 				return `Joined ${e.data.ssid} as ${e.data.ip}, ${e.data.rssi} dBm${e.data.connectMs ? `, in ${(e.data.connectMs / 1000).toFixed(1)} s` : ''}`;
 			case 'displayRefreshed':
+				if (e.data.screen === 'content')
+					return `${e.data.ok ? 'Showed' : 'Failed to show'} new content${e.data.bytes ? ` (${(e.data.bytes / 1024).toFixed(1)} KB PNG` : ' ('}${e.data.fetchMs ? `, fetched in ${(e.data.fetchMs / 1000).toFixed(1)} s` : ''}; refresh ${(e.data.durationMs / 1000).toFixed(1)} s)`;
 				return `${e.data.ok ? 'Showed' : 'Failed to show'} ${e.data.screen} screen (${(e.data.durationMs / 1000).toFixed(1)} s)`;
+			case 'contentFailed':
+				return `Content problem: ${e.data.error}`;
+			case 'contentRecovered':
+				return 'Content fetching works again';
 			case 'renamed':
 				return `Renamed to “${e.data.name}”`;
 			case 'contentUrlSet':
@@ -80,6 +87,7 @@
 {:else}
 	{@const h = health(f, live.now)}
 	{@const bat = battery(f)}
+	{@const shown = displayed(f)}
 	<div class="head">
 		<h1>{f.name}</h1>
 		<span class="pill {h}">{h}</span>
@@ -87,6 +95,24 @@
 	<p class="mut">
 		Last seen {ago(f.lastSeen, live.now)} · {f.boots} boot{f.boots === 1 ? '' : 's'} · device {f.deviceId} · ID <code>{f.frameId}</code>
 	</p>
+
+	<section class="card">
+		<h2>Displaying</h2>
+		{#if shown?.data.image}
+			<div class="shown"><Displayed id={shown.data.image} /></div>
+			<p class="mut small">
+				Since {fmt(shown.at)} ({ago(shown.at, live.now)}){#if shown.data.nextWakeInS} · server asked for a re-check after {Math.round(shown.data.nextWakeInS / 60)} min{/if}
+				<br /><span class="url">{shown.data.url}</span>
+			</p>
+		{:else if f.lastRefresh}
+			<p class="mut">The {f.lastRefresh.data.screen} screen{f.lastRefresh.data.screen === 'content' ? ' (image not stored)' : ''}.</p>
+		{:else}
+			<p class="mut">Unknown.</p>
+		{/if}
+		{#if f.contentError}
+			<p class="bad">⚠ {f.contentError.data.error} <span class="mut">({ago(f.contentError.at, live.now)})</span></p>
+		{/if}
+	</section>
 
 	<div class="cols">
 		<section class="card">
@@ -103,7 +129,11 @@
 			</div>
 			{#if !validUrl}<p class="bad">Must start with http:// or https://</p>{/if}
 			{#if msg}<p class="bad">{msg}</p>{/if}
-			<p class="mut small">The frame does not fetch content yet; the URL is recorded for when it does.</p>
+			<p class="mut small">
+				A PNG of exactly 800×480 using the panel's colours (an indexed image, e.g. the
+				<a href="https://anicolao.github.io/hm/">hm chart</a>). The frame checks within 15 minutes, sooner if the
+				server's <code>X-Next-Wake-In</code> says so.
+			</p>
 		</section>
 
 		<section class="card">
@@ -159,6 +189,8 @@
 {/if}
 
 <style>
+	.shown { max-width: 640px; margin-bottom: 8px; }
+	.url { word-break: break-all; }
 	.head { display: flex; align-items: center; gap: 12px; }
 	h1 { font-size: 24px; margin: 0; }
 	code { font-size: 12px; }

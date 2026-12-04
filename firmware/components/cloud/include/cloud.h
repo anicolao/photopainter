@@ -11,6 +11,8 @@
  */
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include "cJSON.h"
 
 #define CLOUD_ADMIN_URL "https://anicolao.github.io/photopainter/"
@@ -23,10 +25,19 @@ void cloud_start(void);
 /* Queue an event for the `events` collection (boot, wifiConnected, displayRefreshed).
  * Takes ownership of data. */
 void cloud_event(const char *type, cJSON *data);
+/* Like cloud_event, plus an immutable image stored at images/<image_id> in the
+ * same commit (content-addressed: same bytes, same ID). Copies png. */
+void cloud_event_with_image(const char *type, cJSON *data, const char *image_id,
+                            const uint8_t *png, size_t len);
 /* Queue a `telemetry` record (status). Takes ownership of data. */
 void cloud_telemetry(const char *type, cJSON *data);
 /* Queue a log line (level 'E','W','I'). */
 void cloud_log(char level, const char *tag, const char *message);
+
+/* The content URL most recently set for this frame by a user (contentUrlSet
+ * event). Blocks for the request. Returns 1 and fills out (possibly "" if it
+ * was cleared), 0 if none was ever set, -1 if the query failed. */
+int cloud_content_url(char *out, size_t cap);
 
 /* Frame ID (anonymous UID) once known, else "". */
 const char *cloud_frame_id(void);

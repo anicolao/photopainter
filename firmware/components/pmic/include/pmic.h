@@ -11,3 +11,7 @@ int  pmic_battery_mv(void);
 int  pmic_battery_percent(void);
 bool pmic_vbus_present(void);
 bool pmic_charging(void);
+
+/* AXP2101 power-on source / power-off cause registers as read at boot (raw), or -1. */
+int pmic_power_on_reason(void);
+int pmic_power_off_reason(void);

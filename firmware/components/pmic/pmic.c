@@ -1,6 +1,8 @@
 #include "pmic.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 static const char *TAG = "pmic";
 
@@ -19,6 +21,17 @@ static const char *TAG = "pmic";
 #define REG_ALDO1_V     0x92   /* ALDO1..4 at 0x92..0x95, (mV-500)/100 */
 #define REG_GAUGE_EN    0x18   /* bit3 fuel gauge */
 #define REG_BAT_PERCENT 0xA4
+#define REG_PWRON_STAT  0x20   /* what powered the system on (latched) */
+#define REG_PWROFF_STAT 0x21   /* why it last powered off (latched): bit3 VSYS under-voltage, ... */
+#define REG_VBUS_ILIM   0x16   /* bits2:0 input current limit: 0=100 1=500 2=900 3=1000 4=1500 5=2000 mA */
+#define REG_VOFF        0x24   /* bits2:0 VSYS power-off threshold, 2.6 V + 0.1 V steps */
+#define REG_IPRECHG     0x61   /* bits1:0 precharge current, 25 mA steps */
+#define REG_ICC         0x62   /* bits4:0 constant charge current: 11 = 500 mA */
+#define REG_ITERM       0x63   /* bits3:0 termination current, 25 mA steps */
+
+static int s_on_reason = -1, s_off_reason = -1;
+int pmic_power_on_reason(void) { return s_on_reason; }
+int pmic_power_off_reason(void) { return s_off_reason; }
 
 static i2c_master_dev_handle_t s_dev;
 
@@ -52,7 +65,23 @@ esp_err_t pmic_init(void) {
     }
     rd(REG_DCDC_EN, &dcdc);
     rd(REG_STATUS1, &st);
-    ESP_LOGI(TAG, "AXP2101: DCDC_EN=0x%02x LDO_EN=0x%02x STATUS=0x%02x", dcdc, ldo, st);
+    uint8_t on = 0, off = 0, ilim = 0, voff = 0, icc = 0;
+    if (rd(REG_PWRON_STAT, &on) == ESP_OK) s_on_reason = on;
+    if (rd(REG_PWROFF_STAT, &off) == ESP_OK) s_off_reason = off;
+    rd(REG_VBUS_ILIM, &ilim);
+    rd(REG_VOFF, &voff);
+    rd(REG_ICC, &icc);
+    ESP_LOGI(TAG, "AXP2101: DCDC_EN=0x%02x LDO_EN=0x%02x STATUS=0x%02x PWRON=0x%02x PWROFF=0x%02x "
+             "ILIM=0x%02x VOFF=0x%02x ICC=0x%02x", dcdc, ldo, st, on, off, ilim, voff, icc);
+
+    /* Power path and charger as Waveshare's BSP sets them, set explicitly
+     * rather than relying on the chip's OTP defaults (on this unit they
+     * already match: ILIM=5, ICC=11). */
+    uint8_t v;
+    if (rd(REG_VBUS_ILIM, &v) == ESP_OK) wr(REG_VBUS_ILIM, (v & 0xF8) | 5);     /* 2000 mA */
+    if (rd(REG_IPRECHG, &v) == ESP_OK) wr(REG_IPRECHG, (v & 0xFC) | 2);         /* 50 mA */
+    if (rd(REG_ICC, &v) == ESP_OK) wr(REG_ICC, (v & 0xE0) | 11);                /* 500 mA */
+    if (rd(REG_ITERM, &v) == ESP_OK) wr(REG_ITERM, (v & 0xF0) | 1);             /* 25 mA */
 
     /* DC1 and ALDO1..4 at 3.3 V, all on (as Waveshare's BSP configures them) */
     wr(REG_DC1_V, (3300 - 1500) / 100);
@@ -61,9 +90,12 @@ esp_err_t pmic_init(void) {
     wr(REG_LDO_EN0, ldo | 0x0F);
 
     /* battery voltage ADC + fuel gauge */
-    uint8_t v;
     if (rd(REG_ADC_EN, &v) == ESP_OK) wr(REG_ADC_EN, v | 0x01);
     if (rd(REG_GAUGE_EN, &v) == ESP_OK) wr(REG_GAUGE_EN, v | 0x08);
+    /* the ADC and gauge need a moment after enabling; without this the boot
+     * report has no battery reading */
+    for (int i = 0; i < 20 && (pmic_battery_mv() <= 0 || pmic_battery_percent() < 0); i++)
+        vTaskDelay(pdMS_TO_TICKS(50));
 
     rd(REG_LDO_EN0, &ldo);
     ESP_LOGI(TAG, "rails on: LDO_EN=0x%02x; battery %d mV (%d%%), vbus %d, charging %d",

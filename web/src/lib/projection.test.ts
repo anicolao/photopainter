@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseDomainEvent, type DomainEvent } from './events';
-import { battery, project } from './projection';
+import { parseDomainEvent, parseTelemetry, type DomainEvent, type TelemetryEvent } from './events';
+import { battery, displayed, project } from './projection';
 import { health, HEARTBEAT_MS } from './health';
 
 let n = 0;
@@ -44,6 +44,38 @@ describe('project', () => {
 		expect(f.wifi!.data.ssid).toBe('Net');
 		expect(battery(f)!.percent).toBe(80);
 		expect(f.lastSeen).toBe(2);
+	});
+});
+
+describe('battery', () => {
+	const status = (id: string, at: number, data: object): TelemetryEvent =>
+		parseTelemetry(`t${++n}`, { schema: 1, frameId: id, actor: id, receivedAt: at, source: 'frame', bootId: 'b1', uptimeMs: 10, type: 'status', data })!;
+	it('keeps the last reading when a newer boot has none', () => {
+		const f = project([boot('A', 300, { vbus: true })], [status('A', 200, { batteryPercent: 26, batteryMv: 3753 })]).get('A')!;
+		expect(battery(f)).toMatchObject({ percent: 26, mv: 3753, at: 200 });
+	});
+	it('prefers the newest reading, boot or status', () => {
+		const f = project([boot('A', 300, { batteryPercent: 30 })], [status('A', 200, { batteryPercent: 26 })]).get('A')!;
+		expect(battery(f)!.percent).toBe(30);
+	});
+});
+
+describe('content', () => {
+	const shown = (at: number, image: string) =>
+		frame('A', at, 'displayRefreshed', { screen: 'content', ok: true, durationMs: 20000, url: 'https://x', image });
+	it('shows the image while content is what the panel last displayed', () => {
+		const f = project([boot('A', 1), shown(2, 'aa')]).get('A')!;
+		expect(displayed(f)!.data.image).toBe('aa');
+		const g = project([boot('A', 1), shown(2, 'aa'), frame('A', 3, 'displayRefreshed', { screen: 'connected', ok: true, durationMs: 1 })]).get('A')!;
+		expect(displayed(g)).toBeUndefined();
+	});
+	it('tracks an unresolved failure until recovery or new content', () => {
+		const fail = (at: number) => frame('A', at, 'contentFailed', { url: 'https://x', status: 502, error: 'server returned HTTP 502' });
+		expect(project([boot('A', 1), shown(2, 'aa'), fail(3)]).get('A')!.contentError!.data.status).toBe(502);
+		expect(project([boot('A', 1), fail(3), frame('A', 4, 'contentRecovered', { url: 'https://x' })]).get('A')!.contentError).toBeUndefined();
+		expect(project([boot('A', 1), fail(3), shown(5, 'bb')]).get('A')!.contentError).toBeUndefined();
+		// the panel still shows the old image during a failure
+		expect(displayed(project([boot('A', 1), shown(2, 'aa'), fail(3)]).get('A')!)!.data.image).toBe('aa');
 	});
 });
 
