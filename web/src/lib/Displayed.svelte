@@ -33,6 +33,6 @@
 	/* the panel's own aspect ratio, framed like the device */
 	.panel { aspect-ratio: 800 / 480; background: #fff; border: 6px solid #2a2a2a; border-radius: 4px;
 		display: grid; place-items: center; overflow: hidden; }
-	img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; display: block; }
+	img { width: 100%; height: 100%; object-fit: contain; display: block; }
 	span { font-size: 13px; padding: 8px; text-align: center; }
 </style>
