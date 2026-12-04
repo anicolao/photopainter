@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PhotoPainter setup</title>
+<style>
+:root{--fg:#1d1d1f;--mut:#6e6e73;--bg:#f5f5f7;--card:#fff;--acc:#0a66c2;--bad:#b3261e;--ok:#1e7d32}
+*{box-sizing:border-box}body{margin:0;font:16px/1.4 -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:480px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:8px 0 2px}.sub{color:var(--mut);font-size:14px;margin-bottom:16px}
+.card{background:var(--card);border-radius:12px;padding:14px 16px;margin-bottom:14px;box-shadow:0 1px 2px #0001}
+h2{font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:0 0 10px}
+ul{list-style:none;margin:0;padding:0}li{display:flex;align-items:center;gap:10px;padding:10px 4px;border-top:1px solid #eee;cursor:pointer}
+li:first-child{border-top:0}li.sel{background:#eaf2fb;border-radius:8px}
+.name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sig{color:var(--mut);font-size:13px}
+label{display:block;font-size:14px;color:var(--mut);margin:10px 0 4px}
+input{width:100%;font-size:16px;padding:10px;border:1px solid #ccc;border-radius:8px}
+button{font-size:16px;padding:10px 16px;border:0;border-radius:8px;background:var(--acc);color:#fff;cursor:pointer}
+button.sec{background:#e8e8ed;color:var(--fg)}button:disabled{opacity:.5}
+.row{display:flex;gap:8px;margin-top:12px;align-items:center}.msg{margin-top:12px;font-size:15px}
+.bad{color:var(--bad)}.ok{color:var(--ok)}.mut{color:var(--mut);font-size:14px}
+</style></head><body><main>
+<h1>PhotoPainter</h1><div class="sub" id="sub">Loading…</div>
+
+<div class="card" id="cur" hidden></div>
+
+<div class="card">
+ <h2>Choose a Wi-Fi network</h2>
+ <ul id="nets"><li class="mut">Scanning…</li></ul>
+ <div class="row"><button class="sec" id="rescan">Rescan</button><span class="mut" id="scanstate"></span></div>
+</div>
+
+<div class="card">
+ <h2>Connect</h2>
+ <label for="ssid">Network name (type it for a hidden network)</label>
+ <input id="ssid" autocapitalize="none" autocorrect="off" spellcheck="false">
+ <label for="pw">Password</label>
+ <input id="pw" type="password" autocapitalize="none" autocorrect="off" spellcheck="false">
+ <div class="row"><button id="go">Test &amp; save</button>
+  <label style="margin:0"><input type="checkbox" id="show" style="width:auto"> show password</label></div>
+ <div class="msg" id="msg"></div>
+ <p class="mut">The device checks the password before saving it. During the test the setup network may drop for a moment; if this page stops responding, rejoin it.</p>
+</div>
+
+<div class="card">
+ <h2>Saved networks</h2>
+ <ul id="saved"></ul>
+ <div class="row"><button class="sec" id="reboot">Restart device</button></div>
+</div>
+<p class="mut" id="foot"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const bars=r=>r>-55?'▂▄▆█':r>-67?'▂▄▆':r>-78?'▂▄':'▂';
+let polling=null;
+async function post(u,d){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(d)});if(!r.ok)throw new Error(await r.text());return r.json()}
+async function scan(refresh){
+ $('scanstate').textContent='Scanning…';
+ try{const l=await (await fetch('/api/scan'+(refresh?'?refresh=1':''))).json();
+  $('nets').innerHTML=l.length?l.map(n=>`<li data-s="${esc(n.ssid)}"><span class="name">${esc(n.ssid)}</span><span class="sig">${n.secure?'🔒 ':''}${bars(n.rssi)}</span></li>`).join(''):'<li class="mut">No networks found</li>';
+  $('scanstate').textContent='';
+ }catch(e){$('scanstate').textContent='Scan failed'}
+}
+$('nets').onclick=e=>{const li=e.target.closest('li[data-s]');if(!li)return;
+ document.querySelectorAll('#nets li').forEach(x=>x.classList.remove('sel'));li.classList.add('sel');
+ $('ssid').value=li.dataset.s;$('pw').value='';$('pw').focus()};
+$('show').onchange=()=>$('pw').type=$('show').checked?'text':'password';
+$('rescan').onclick=()=>scan(true);
+$('go').onclick=async()=>{const ssid=$('ssid').value;if(!ssid){$('msg').innerHTML='<span class="bad">Choose or type a network name.</span>';return}
+ $('go').disabled=true;$('msg').textContent='Trying to connect…';
+ try{await post('/api/connect',{ssid,password:$('pw').value});poll()}catch(e){$('msg').innerHTML=`<span class="bad">${esc(e.message)}</span>`;$('go').disabled=false}};
+$('reboot').onclick=async()=>{await post('/api/reboot',{});$('sub').textContent='Restarting…'};
+async function forget(s){if(!confirm(`Forget "${s}"?`))return;await post('/api/forget',{ssid:s});status()}
+function poll(){clearInterval(polling);polling=setInterval(async()=>{try{const s=await status();
+ if(s.test.state!=='running'){clearInterval(polling);$('go').disabled=false}}catch(e){$('msg').textContent='Waiting for the device… (rejoin the setup network if needed)'}},1500)}
+async function status(){const s=await (await fetch('/api/status')).json();
+ $('sub').textContent=s.setup_mode?`Setup network ${s.ap_ssid}`:`Connected to ${s.ssid}`;
+ $('cur').hidden=!s.connected;
+ if(s.connected)$('cur').innerHTML=`<h2>Current connection</h2><div><b>${esc(s.ssid)}</b> — ${s.ip}</div><div class="mut">http://${esc(s.hostname)}/</div>`;
+ const t=s.test;if(t.state!=='idle')$('msg').innerHTML=`<span class="${t.state==='ok'?'ok':t.state==='failed'?'bad':''}">${esc(t.ssid)}: ${esc(t.message)}</span>`;
+ $('saved').innerHTML=s.saved.length?s.saved.map(n=>`<li><span class="name">${esc(n)}</span><button class="sec" data-f="${esc(n)}">Forget</button></li>`).join(''):'<li class="mut">None yet</li>';
+ $('foot').textContent=`Device ${s.device} · firmware ${s.fw}`;return s}
+$('saved').onclick=e=>{const b=e.target.closest('button[data-f]');if(b)forget(b.dataset.f)};
+status().then(s=>{if(s.test.state==='running')poll()});scan(false);
+</script></body></html>
