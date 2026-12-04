@@ -34,6 +34,11 @@ export interface BootData {
 	vbus?: boolean;
 	charging?: boolean;
 	display?: { width: number; height: number; palette: string };
+	/** Summary of a panic saved by the previous run (decode with addr2line on the matching ELF). */
+	crash?: { task: string; pc: string; backtrace: string; cause?: number; vaddr?: string; elf?: string };
+	/** Raw AXP2101 power-on source / power-off cause latches. */
+	pmicOn?: number;
+	pmicOff?: number;
 }
 
 export interface WifiData {
