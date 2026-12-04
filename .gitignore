@@ -8,3 +8,8 @@ firmware/sdkconfig
 firmware/dependencies.lock.bak
 backup/efuse_summary.txt
 graph.py
+web/node_modules/
+web/build/
+web/.svelte-kit/
+.firebase/
+*-debug.log

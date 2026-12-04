@@ -1,0 +1,84 @@
+rules_version = '2';
+
+// Event-sourced store for PhotoPainter frames. Every document is an immutable
+// event: created once, never updated or deleted. State (names, content URLs,
+// health) is computed by replaying events in the admin UI.
+//
+//   events/{id}     low-volume facts, replayed in full: frame boot / Wi-Fi /
+//                   display facts and user input (rename, content URL).
+//   telemetry/{id}  high-volume frame observations (status heartbeats, log
+//                   lines), read per frame with a limit.
+//
+// A frame is identified by its Firebase anonymous UID and may only write events
+// about itself. Any signed-in (anonymous) admin user may append user events.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+
+    function str(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+
+    function common(d) {
+      return d.schema == 1
+        && str(d.frameId, 1, 128)
+        && str(d.type, 1, 32)
+        && d.actor == request.auth.uid
+        && d.receivedAt == request.time
+        && (!('clientTime' in d) || d.clientTime is timestamp)
+        && d.data is map;
+    }
+
+    function fromFrame(d) {
+      return d.source == 'frame'
+        && d.frameId == request.auth.uid
+        && d.keys().hasOnly(['schema', 'frameId', 'type', 'source', 'actor', 'receivedAt',
+                             'clientTime', 'bootId', 'uptimeMs', 'data'])
+        && str(d.bootId, 1, 64)
+        && d.uptimeMs is int && d.uptimeMs >= 0
+        && d.data.keys().size() <= 32;
+    }
+
+    function fromUser(d) {
+      return d.source == 'user'
+        && d.keys().hasOnly(['schema', 'frameId', 'type', 'source', 'actor', 'receivedAt',
+                             'clientTime', 'data']);
+    }
+
+    function validUserEvent(d) {
+      return (d.type == 'renamed'
+                && d.data.keys().hasOnly(['name']) && str(d.data.name, 1, 64))
+          || (d.type == 'contentUrlSet'
+                && d.data.keys().hasOnly(['url'])
+                && str(d.data.url, 0, 2048)
+                && (d.data.url == '' || d.data.url.matches('https?://.+')));
+    }
+
+    function validFrameEvent(d) {
+      return d.type in ['boot', 'wifiConnected', 'displayRefreshed'];
+    }
+
+    function validTelemetry(d) {
+      return (d.type == 'status')
+          || (d.type == 'log'
+                && d.data.keys().hasOnly(['level', 'tag', 'message'])
+                && d.data.level in ['E', 'W', 'I', 'D', 'V']
+                && str(d.data.tag, 0, 32)
+                && str(d.data.message, 0, 1024));
+    }
+
+    match /events/{eventId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && common(request.resource.data)
+        && ((fromFrame(request.resource.data) && validFrameEvent(request.resource.data))
+            || (fromUser(request.resource.data) && validUserEvent(request.resource.data)));
+      allow update, delete: if false;
+    }
+
+    match /telemetry/{eventId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && common(request.resource.data)
+        && fromFrame(request.resource.data) && validTelemetry(request.resource.data);
+      allow update, delete: if false;
+    }
+  }
+}

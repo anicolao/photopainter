@@ -204,6 +204,9 @@ static void test_task(void *arg) {
         char ip[16];
         wifi_mgr_ip(ip, sizeof(ip));
         netstore_add(s_test_ssid, s_test_pass);
+        char note[160];
+        snprintf(note, sizeof(note), "Wi-Fi '%s' configured via the setup portal", s_test_ssid);
+        netstore_set_str("note", note);
         snprintf(s_test_msg, sizeof(s_test_msg), "Connected, got %s. Saved; restarting.", ip);
         s_test = TEST_OK;
         ESP_LOGI(TAG, "credentials for '%s' verified and saved", s_test_ssid);

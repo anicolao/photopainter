@@ -21,7 +21,11 @@ background.
   `photopainter-xxxx.local` (mDNS) and a QR code to the same management page.
 - Skips the ~20 s panel refresh if the screen content hasn't changed.
 
-Not yet: content fetching, deep sleep / battery policy, OTA, management server.
+- Reports boot, Wi-Fi, display and log events to the fleet admin site at
+  <https://anicolao.github.io/photopainter/> (Firestore, anonymous auth,
+  event-sourced; see `docs/ADMIN.md`).
+
+Not yet: content fetching, deep sleep / battery policy, OTA.
 
 ## Build and flash
 
@@ -42,6 +46,8 @@ off, hold BOOT while powering on, then release BOOT.
 - `firmware/components/epd` – Spectra 6 panel driver (pins/init from Waveshare's BSP)
 - `firmware/components/pmic` – AXP2101 rails, battery voltage/percentage
 - `firmware/components/gfx` – text (generated DejaVu bitmap fonts) and QR codes
+- `firmware/components/cloud` – Firebase anonymous auth + Firestore event outbox
+- `web/` – SvelteKit admin site; `firebase/` – rules, indexes, client config
 - `firmware/main` – Wi-Fi manager, saved networks (NVS), portal, screens
 - `firmware/partitions.csv` – 16 MB: NVS, two 4 MB OTA slots, 8 MB storage
 - `tools/gen_font.py` – regenerate fonts: `nix develop .#tools -c python3 tools/gen_font.py $DEJAVU/DejaVuSans.ttf font_sans20 20`

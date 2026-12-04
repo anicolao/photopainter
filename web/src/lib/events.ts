@@ -1,0 +1,154 @@
+/**
+ * Event schema shared by frames (firmware) and the admin UI.
+ *
+ * Events record only facts that cannot be recomputed later: user input,
+ * observations a frame made (boot, Wi-Fi, battery, display refresh) and log
+ * lines. All derived state lives in projection.ts.
+ */
+
+export const SCHEMA = 1;
+
+interface Base {
+	id: string;
+	frameId: string;
+	actor: string;
+	/** Server receipt time (ms since epoch); authoritative ordering. */
+	receivedAt: number;
+	/** Client clock when the event happened, if the client had a trustworthy clock. */
+	clientTime?: number;
+}
+
+interface FrameBase extends Base {
+	source: 'frame';
+	bootId: string;
+	uptimeMs: number;
+}
+
+export interface BootData {
+	deviceId: string;
+	fw: string;
+	idf?: string;
+	resetReason?: string;
+	batteryMv?: number;
+	batteryPercent?: number;
+	vbus?: boolean;
+	charging?: boolean;
+	display?: { width: number; height: number; palette: string };
+}
+
+export interface WifiData {
+	ssid: string;
+	rssi: number;
+	ip: string;
+	channel?: number;
+	connectMs?: number;
+}
+
+export interface RefreshData {
+	screen: string;
+	ok: boolean;
+	durationMs: number;
+}
+
+export interface StatusData {
+	batteryMv?: number;
+	batteryPercent?: number;
+	vbus?: boolean;
+	charging?: boolean;
+	rssi?: number;
+	freeHeap?: number;
+	droppedLogs?: number;
+}
+
+export interface LogData {
+	level: 'E' | 'W' | 'I' | 'D' | 'V';
+	tag: string;
+	message: string;
+}
+
+export type FrameEvent =
+	| (FrameBase & { type: 'boot'; data: BootData })
+	| (FrameBase & { type: 'wifiConnected'; data: WifiData })
+	| (FrameBase & { type: 'displayRefreshed'; data: RefreshData });
+
+export type UserEvent =
+	| (Base & { source: 'user'; type: 'renamed'; data: { name: string } })
+	| (Base & { source: 'user'; type: 'contentUrlSet'; data: { url: string } });
+
+export type DomainEvent = FrameEvent | UserEvent;
+
+export type TelemetryEvent =
+	| (FrameBase & { type: 'status'; data: StatusData })
+	| (FrameBase & { type: 'log'; data: LogData });
+
+/* ------------------------------------------------------------------ parsing */
+
+type Raw = Record<string, unknown>;
+
+const isObj = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** Firestore Timestamp, a Date, or epoch millis → millis. */
+export function toMillis(v: unknown): number | undefined {
+	if (isNum(v)) return v;
+	if (v instanceof Date) return v.getTime();
+	if (isObj(v) && typeof (v as { toMillis?: unknown }).toMillis === 'function')
+		return (v as { toMillis: () => number }).toMillis();
+	return undefined;
+}
+
+function base(id: string, d: Raw): Base | null {
+	const receivedAt = toMillis(d.receivedAt);
+	if (d.schema !== SCHEMA || !isStr(d.frameId) || !isStr(d.actor) || receivedAt === undefined || !isObj(d.data))
+		return null;
+	const b: Base = { id, frameId: d.frameId, actor: d.actor, receivedAt };
+	const ct = toMillis(d.clientTime);
+	if (ct !== undefined) b.clientTime = ct;
+	return b;
+}
+
+function frameBase(id: string, d: Raw): FrameBase | null {
+	const b = base(id, d);
+	if (!b || d.source !== 'frame' || !isStr(d.bootId) || !isNum(d.uptimeMs)) return null;
+	return { ...b, source: 'frame', bootId: d.bootId, uptimeMs: d.uptimeMs };
+}
+
+/** Validate a document from the `events` collection; malformed events are dropped. */
+export function parseDomainEvent(id: string, d: Raw): DomainEvent | null {
+	const data = d.data as Raw;
+	if (d.source === 'user') {
+		const b = base(id, d);
+		if (!b) return null;
+		if (d.type === 'renamed' && isStr(data.name) && data.name.length > 0)
+			return { ...b, source: 'user', type: 'renamed', data: { name: data.name } };
+		if (d.type === 'contentUrlSet' && isStr(data.url))
+			return { ...b, source: 'user', type: 'contentUrlSet', data: { url: data.url } };
+		return null;
+	}
+	const b = frameBase(id, d);
+	if (!b) return null;
+	if (d.type === 'boot' && isStr(data.deviceId) && isStr(data.fw))
+		return { ...b, type: 'boot', data: data as unknown as BootData };
+	if (d.type === 'wifiConnected' && isStr(data.ssid) && isNum(data.rssi) && isStr(data.ip))
+		return { ...b, type: 'wifiConnected', data: data as unknown as WifiData };
+	if (d.type === 'displayRefreshed' && isStr(data.screen) && typeof data.ok === 'boolean' && isNum(data.durationMs))
+		return { ...b, type: 'displayRefreshed', data: data as unknown as RefreshData };
+	return null;
+}
+
+/** Validate a document from the `telemetry` collection. */
+export function parseTelemetry(id: string, d: Raw): TelemetryEvent | null {
+	const b = frameBase(id, d);
+	if (!b) return null;
+	const data = d.data as Raw;
+	if (d.type === 'status') return { ...b, type: 'status', data: data as StatusData };
+	if (d.type === 'log' && isStr(data.level) && isStr(data.tag) && isStr(data.message))
+		return { ...b, type: 'log', data: data as unknown as LogData };
+	return null;
+}
+
+/** Total order: server receipt time, then id (stable across clients). */
+export function compareEvents(a: Base, b: Base): number {
+	return a.receivedAt - b.receivedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
