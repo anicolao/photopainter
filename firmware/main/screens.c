@@ -1,0 +1,119 @@
+#include "app.h"
+#include <stdio.h>
+#include <string.h>
+#include "gfx.h"
+#include "esp_log.h"
+
+static const char *TAG = "screen";
+
+/* Skip the ~20 s refresh when the panel already shows the same content. */
+static bool already_shown(const char *sig) {
+    char last[768] = "";
+    if (netstore_get_str("last_screen", last, sizeof(last)) && strcmp(last, sig) == 0) {
+        ESP_LOGI(TAG, "panel already shows this screen; skipping refresh");
+        return true;
+    }
+    return false;
+}
+
+static void show(const char *sig) {
+    if (epd_init() != ESP_OK) {
+        ESP_LOGE(TAG, "display init failed");
+        return;
+    }
+    if (epd_refresh() == ESP_OK) netstore_set_str("last_screen", sig);
+    epd_sleep();
+}
+
+static void footer(void) {
+    char buf[96];
+    snprintf(buf, sizeof(buf), "Device %s  -  firmware %s", g_device_id, FW_VERSION);
+    gfx_text(&font_sans20, EPD_WIDTH - 24 - gfx_text_width(&font_sans20, buf), EPD_HEIGHT - 32, buf, EPD_BLACK);
+}
+
+void screen_setup(const setup_info_t *in) {
+    char sig[768], qr[128], buf[256];
+    snprintf(qr, sizeof(qr), "WIFI:T:WPA;S:%s;P:%s;;", g_ap_ssid, g_ap_pass);
+
+    const char *reason =
+        in->reason == SETUP_FIRST_BOOT     ? "No Wi-Fi network has been set up yet." :
+        in->reason == SETUP_NOT_FOUND      ? "None of the saved Wi-Fi networks are in range." :
+                                             "Could not connect to the saved Wi-Fi network.";
+
+    /* details: what went wrong, and what is nearby */
+    char details[400] = "";
+    for (int i = 0; i < in->n_failed; i++)
+        snprintf(details + strlen(details), sizeof(details) - strlen(details), "%s: %s.\n",
+                 in->failed[i], in->failed_why[i]);
+    if (in->n_missing) {
+        snprintf(details + strlen(details), sizeof(details) - strlen(details), "Saved, not found: ");
+        for (int i = 0; i < in->n_missing; i++)
+            snprintf(details + strlen(details), sizeof(details) - strlen(details), "%s%s",
+                     i ? ", " : "", in->missing[i]);
+        strlcat(details, ".\n", sizeof(details));
+    }
+    if (in->n_nearby) {
+        strlcat(details, "Nearby: ", sizeof(details));
+        for (int i = 0; i < in->n_nearby && i < 6; i++)
+            snprintf(details + strlen(details), sizeof(details) - strlen(details), "%s%s",
+                     i ? ", " : "", in->nearby[i].ssid);
+        strlcat(details, ".", sizeof(details));
+    } else {
+        strlcat(details, "No Wi-Fi networks were visible.", sizeof(details));
+    }
+
+    snprintf(sig, sizeof(sig), "setup|%s|%s|%s|%s", qr, reason, details, FW_VERSION);
+    if (already_shown(sig)) return;
+
+    epd_fill(EPD_WHITE);
+    gfx_rect(0, 0, EPD_WIDTH, 8, EPD_BLUE);
+    gfx_text(&font_bold40, 24, 22, "Set up this PhotoPainter", EPD_BLACK);
+    gfx_text(&font_bold28, 24, 74, reason, EPD_RED);
+
+    int side = gfx_qr(16, 112, 320, qr);
+    gfx_text(&font_sans20, 16 + (side - gfx_text_width(&font_sans20, "Scan with your phone camera")) / 2,
+             112 + side + 2, "Scan with your phone camera", EPD_BLACK);
+
+    int x = 360, y = 124;
+    gfx_text(&font_bold28, x, y, "1. Join this Wi-Fi network", EPD_BLACK);      y += 38;
+    gfx_text(&font_sans20, x, y + 4, "Name", EPD_BLACK);
+    gfx_text(&font_mono28, x + 110, y, g_ap_ssid, EPD_BLUE);                  y += 34;
+    gfx_text(&font_sans20, x, y + 4, "Password", EPD_BLACK);
+    gfx_text(&font_mono28, x + 110, y, g_ap_pass, EPD_BLUE);                  y += 48;
+    gfx_text(&font_bold28, x, y, "2. Open the setup page", EPD_BLACK);         y += 38;
+    gfx_text(&font_mono28, x, y, "http://192.168.4.1/", EPD_BLUE);             y += 36;
+    gfx_text(&font_sans20, x, y, "It usually opens by itself after joining.", EPD_BLACK); y += 34;
+
+    gfx_rect(x, y, EPD_WIDTH - x - 24, 2, EPD_BLACK);                          y += 8;
+    gfx_text_wrapped(&font_sans20, x, y, EPD_WIDTH - x - 24, details, EPD_BLACK);
+    footer();
+
+    snprintf(buf, sizeof(buf), "showing setup screen (%s)", g_ap_ssid);
+    ESP_LOGI(TAG, "%s", buf);
+    show(sig);
+}
+
+void screen_connected(const char *ssid, const char *ip) {
+    char sig[256], url[64], host[64];
+    snprintf(url, sizeof(url), "http://%s/", ip);
+    snprintf(host, sizeof(host), "http://%s.local/", g_hostname);
+    snprintf(sig, sizeof(sig), "ok|%s|%s|%s", ssid, ip, FW_VERSION);
+    if (already_shown(sig)) return;
+
+    epd_fill(EPD_WHITE);
+    gfx_rect(0, 0, EPD_WIDTH, 8, EPD_GREEN);
+    gfx_text(&font_bold40, 24, 22, "Connected", EPD_GREEN);
+    int y = 100;
+    gfx_text(&font_sans20, 24, y, "Wi-Fi network", EPD_BLACK);       y += 26;
+    gfx_text(&font_bold28, 24, y, ssid, EPD_BLACK);                  y += 52;
+    gfx_text(&font_sans20, 24, y, "Manage this display at", EPD_BLACK); y += 26;
+    gfx_text(&font_mono28, 24, y, url, EPD_BLUE);                    y += 36;
+    gfx_text(&font_mono28, 24, y, host, EPD_BLUE);                   y += 52;
+    gfx_text_wrapped(&font_sans20, 24, y, 440,
+                     "Waiting for content: this firmware does not fetch images yet.", EPD_BLACK);
+    int side = gfx_qr(500, 100, 290, url);
+    gfx_text(&font_sans20, 500 + (side - gfx_text_width(&font_sans20, "Scan to manage")) / 2,
+             100 + side + 2, "Scan to manage", EPD_BLACK);
+    footer();
+    show(sig);
+}

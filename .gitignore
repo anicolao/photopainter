@@ -1,0 +1,10 @@
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig.old
+backup/*.bin
+.venv/
+result
+firmware/sdkconfig
+firmware/dependencies.lock.bak
+backup/efuse_summary.txt
+graph.py

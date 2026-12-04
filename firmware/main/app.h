@@ -1,0 +1,67 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+#include "esp_wifi_types.h"
+
+#define FW_VERSION "0.1.0"
+#define MAX_SAVED 8
+#define MAX_SCAN  20
+
+/* ---- netstore.c: persistent list of known Wi-Fi networks (NVS) ---- */
+typedef struct {
+    char ssid[33];
+    char pass[65];
+} saved_net_t;
+
+int  netstore_load(saved_net_t *out, int max);          /* returns count */
+bool netstore_add(const char *ssid, const char *pass);  /* most recent first */
+bool netstore_forget(const char *ssid);
+/* Setup-AP password: generated once, stable across boots. */
+void netstore_ap_password(char *out, size_t len);
+bool netstore_get_str(const char *key, char *out, size_t len);
+void netstore_set_str(const char *key, const char *val);
+
+/* ---- wifi_mgr.c ---- */
+typedef struct {
+    char ssid[33];
+    int8_t rssi;
+    wifi_auth_mode_t auth;
+} scan_entry_t;
+
+typedef enum {
+    SETUP_FIRST_BOOT,       /* no saved networks */
+    SETUP_NOT_FOUND,        /* saved networks, none visible */
+    SETUP_CONNECT_FAILED,   /* visible saved networks failed */
+} setup_reason_t;
+
+extern char g_device_id[5];      /* e.g. "9FE0" */
+extern char g_ap_ssid[33];
+extern char g_ap_pass[17];
+extern char g_hostname[32];
+
+void wifi_mgr_init(void);
+int  wifi_mgr_scan(scan_entry_t *out, int max);         /* sorted by RSSI, deduped */
+/* Blocking connect attempt. Returns true on IP. *reason gets the last
+ * disconnect reason code on failure. */
+bool wifi_mgr_connect(const char *ssid, const char *pass, int timeout_ms, uint8_t *reason);
+void wifi_mgr_start_ap(void);
+bool wifi_mgr_is_connected(void);
+void wifi_mgr_ip(char *out, size_t len);
+const char *wifi_mgr_reason_str(uint8_t reason);
+
+/* ---- portal.c ---- */
+void portal_start(bool setup_mode);
+void portal_set_scan(const scan_entry_t *list, int n);
+
+/* ---- screens.c ---- */
+typedef struct {
+    setup_reason_t reason;
+    const scan_entry_t *nearby; int n_nearby;      /* visible, not saved */
+    const char *missing[MAX_SAVED]; int n_missing; /* saved, not visible */
+    const char *failed[MAX_SAVED]; int n_failed;   /* saved, visible, failed */
+    const char *failed_why[MAX_SAVED];
+} setup_info_t;
+
+void screen_setup(const setup_info_t *info);
+void screen_connected(const char *ssid, const char *ip);
