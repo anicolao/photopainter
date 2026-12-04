@@ -3,6 +3,8 @@ import { getAuth, onAuthStateChanged, signInAnonymously, type User } from 'fireb
 import {
 	addDoc,
 	collection,
+	doc,
+	getDoc,
 	getFirestore,
 	limit,
 	onSnapshot,
@@ -92,4 +94,30 @@ export async function appendUserEvent<T extends UserEvent['type']>(
 		clientTime: Timestamp.now(),
 		data
 	});
+}
+
+const images = new Map<string, Promise<string | null>>();
+
+/**
+ * A displayed image as an object URL, or null if it was never stored. Images
+ * are content-addressed; the bytes are checked against the ID (first 128 bits
+ * of SHA-256) so a squatted or corrupt document is never shown.
+ */
+export function imageUrl(id: string): Promise<string | null> {
+	let p = images.get(id);
+	if (!p) {
+		p = (async () => {
+			await signIn();
+			const snap = await getDoc(doc(db, 'images', id));
+			const png = snap.data()?.png;
+			if (!png || typeof png.toUint8Array !== 'function') return null;
+			const bytes: Uint8Array<ArrayBuffer> = new Uint8Array(png.toUint8Array());
+			const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+			const hex = [...hash.slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
+			if (hex !== id) throw new Error(`image ${id} does not match its content`);
+			return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+		})();
+		images.set(id, p);
+	}
+	return p;
 }

@@ -5,6 +5,8 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "cloud.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 static const char *TAG = "screen";
 
@@ -18,17 +20,42 @@ static bool already_shown(const char *sig) {
     return false;
 }
 
-static void show(const char *screen, const char *sig) {
+bool screen_is(const char *sig) {
+    char last[768] = "";
+    return netstore_get_str("last_screen", last, sizeof(last)) && strcmp(last, sig) == 0;
+}
+
+bool screen_shows_content(void) {
+    char last[768] = "";
+    return netstore_get_str("last_screen", last, sizeof(last)) && strncmp(last, "png|", 4) == 0;
+}
+
+/* Refresh the panel from the framebuffer and record what it now shows. A
+ * single displayRefreshed event says so; extra fields and an image ride along. */
+static void show_ex(const char *screen, const char *sig, cJSON *extra, const char *image_id,
+                    const uint8_t *png, size_t len) {
+    static SemaphoreHandle_t lock;   /* one refresh at a time (main and content task) */
+    if (!lock) lock = xSemaphoreCreateMutex();
+    xSemaphoreTake(lock, portMAX_DELAY);
     int64_t t0 = esp_timer_get_time();
+    netstore_set_str("last_screen", "");   /* unknown while the panel changes */
     bool ok = epd_init() == ESP_OK && epd_refresh() == ESP_OK;
     if (ok) netstore_set_str("last_screen", sig);
     else ESP_LOGE(TAG, "display refresh failed");
     epd_sleep();
-    cJSON *d = cJSON_CreateObject();
+    xSemaphoreGive(lock);
+    cJSON *d = extra ? extra : cJSON_CreateObject();
     cJSON_AddStringToObject(d, "screen", screen);
     cJSON_AddBoolToObject(d, "ok", ok);
     cJSON_AddNumberToObject(d, "durationMs", (double)((esp_timer_get_time() - t0) / 1000));
-    cloud_event("displayRefreshed", d);
+    if (image_id && png) cloud_event_with_image("displayRefreshed", d, image_id, png, len);
+    else cloud_event("displayRefreshed", d);
+}
+
+static void show(const char *screen, const char *sig) { show_ex(screen, sig, NULL, NULL, NULL, 0); }
+
+void screen_show_content(const char *sig, cJSON *extra, const char *image_id, const uint8_t *png, size_t len) {
+    show_ex("content", sig, extra, image_id, png, len);
 }
 
 static void footer(void) {
@@ -118,7 +145,7 @@ void screen_connected(const char *ssid, const char *ip) {
     gfx_text(&font_sans20, 24, y, "Fleet admin & health:", EPD_BLACK); y += 26;
     gfx_text(&font_sans20, 24, y, "anicolao.github.io/photopainter", EPD_BLUE); y += 40;
     gfx_text_wrapped(&font_sans20, 24, y, 440,
-                     "Waiting for content: this firmware does not fetch images yet.", EPD_BLACK);
+                     "No content yet: set an image URL for this frame on the admin site.", EPD_BLACK);
     int side = gfx_qr(500, 100, 290, url);
     gfx_text(&font_sans20, 500 + (side - gfx_text_width(&font_sans20, "Scan to manage")) / 2,
              100 + side + 2, "Scan to manage", EPD_BLACK);

@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, serverTimestamp, setDoc, Timestamp, updateDoc, deleteDoc, getDoc } from 'firebase/firestore';
+import { Bytes, doc, serverTimestamp, setDoc, Timestamp, updateDoc, deleteDoc, getDoc } from 'firebase/firestore';
 
 let env: RulesTestEnvironment;
 
@@ -60,6 +60,29 @@ describe('events', () => {
 	it('requires sign-in to read', async () => {
 		await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'events/e1')));
 		await assertSucceeds(getDoc(doc(db('anyone'), 'events/e1')));
+	});
+});
+
+describe('content', () => {
+	const png = (n: number) => Bytes.fromUint8Array(new Uint8Array(n).fill(7));
+	const id = '0123456789abcdef0123456789abcdef';
+	it('accepts content-addressed images and identical rewrites, not changes', async () => {
+		await assertSucceeds(setDoc(doc(db('frameA'), `images/${id}`), { png: png(5000) }));
+		await assertSucceeds(setDoc(doc(db('frameA'), `images/${id}`), { png: png(5000) }));
+		await assertFails(setDoc(doc(db('frameA'), `images/${id}`), { png: png(4000) }));
+		await assertFails(deleteDoc(doc(db('frameA'), `images/${id}`)));
+		await assertSucceeds(getDoc(doc(db('admin'), `images/${id}`)));
+	});
+	it('rejects bad image IDs, oversize images and extra fields', async () => {
+		await assertFails(setDoc(doc(db('frameA'), 'images/not-a-hash'), { png: png(10) }));
+		await assertFails(setDoc(doc(db('frameA'), `images/${id.replace('0', '1')}`), { png: png(65537) }));
+		await assertFails(setDoc(doc(db('frameA'), `images/${id.replace('0', '2')}`), { png: png(10), name: 'x' }));
+		await assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), `images/${id.replace('0', '3')}`), { png: png(10) }));
+	});
+	it('accepts content failure reports from the frame', async () => {
+		await assertSucceeds(setDoc(doc(db('frameA'), 'events/c1'), frameEvent('frameA', 'contentFailed', { url: 'https://x/y', status: 502, error: 'server returned HTTP 502' })));
+		await assertFails(setDoc(doc(db('frameA'), 'events/c2'), frameEvent('frameA', 'contentFailed', { url: 'https://x/y', status: '502', error: 'e' })));
+		await assertSucceeds(setDoc(doc(db('frameA'), 'events/c3'), frameEvent('frameA', 'contentRecovered', { url: 'https://x/y' })));
 	});
 });
 

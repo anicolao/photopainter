@@ -2,7 +2,8 @@
 	import { resolve } from '$app/paths';
 	import { live } from '#lib/live.svelte.ts';
 	import { ago, health } from '#lib/health.ts';
-	import { battery } from '#lib/projection.ts';
+	import { battery, displayed } from '#lib/projection.ts';
+	import Displayed from '#lib/Displayed.svelte';
 
 	live.start();
 	const frames = $derived([...live.frames.values()].sort((a, b) => a.name.localeCompare(b.name)));
@@ -20,12 +21,14 @@
 	{#each frames as f (f.frameId)}
 		{@const h = health(f, live.now)}
 		{@const bat = battery(f)}
+		{@const shown = displayed(f)}
 		<a class="card frame" href={`${resolve('/frame')}?id=${encodeURIComponent(f.frameId)}`}>
 			<div class="top">
 				<span class="name">{f.name}</span>
 				<span class="pill {h}">{h}</span>
 			</div>
 			<div class="mut">Last seen {ago(f.lastSeen, live.now)}</div>
+			{#if shown?.data.image}<div class="thumb"><Displayed id={shown.data.image} /></div>{/if}
 			<dl>
 				<dt>Firmware</dt><dd>{f.lastBoot?.data.fw ?? '—'}</dd>
 				<dt>Battery</dt>
@@ -35,6 +38,7 @@
 				<dt>Wi-Fi</dt><dd>{f.wifi ? `${f.wifi.data.ssid} (${f.wifi.data.rssi} dBm)` : '—'}</dd>
 				<dt>Content</dt><dd class="url">{f.contentUrl || 'not configured'}</dd>
 			</dl>
+			{#if f.contentError}<div class="lasterr">⚠ Content: {f.contentError.data.error}</div>{/if}
 			{#if f.lastError}<div class="lasterr">⚠ {f.lastError.message}</div>{/if}
 		</a>
 	{/each}
@@ -54,6 +58,7 @@
 	dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 10px 0 0; font-size: 14px; }
 	dt { color: var(--mut); }
 	dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.thumb { margin-top: 10px; }
 	.lasterr { margin-top: 8px; font-size: 13px; color: var(--bad); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.err { color: var(--bad); }
 	.foot { margin-top: 24px; font-size: 13px; }

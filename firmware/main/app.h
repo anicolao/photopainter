@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include "esp_wifi_types.h"
 
-#define FW_VERSION "0.2.0"
+#define FW_VERSION "0.3.0"
 #define MAX_SAVED 8
 #define MAX_SCAN  20
 
@@ -65,3 +65,19 @@ typedef struct {
 
 void screen_setup(const setup_info_t *info);
 void screen_connected(const char *ssid, const char *ip);
+/* Does the panel show exactly this screen (signature), or any fetched content? */
+bool screen_is(const char *sig);
+bool screen_shows_content(void);
+/* Refresh with the framebuffer as already drawn; reports displayRefreshed
+ * (screen "content") with extra fields and the image attached. Takes extra. */
+struct cJSON;
+void screen_show_content(const char *sig, struct cJSON *extra, const char *image_id, const uint8_t *png, size_t len);
+
+/* ---- png.c ---- */
+/* Decode an indexed PNG of exactly the panel size into the framebuffer. */
+bool png_to_framebuffer(const uint8_t *png, size_t len, char *err, size_t errlen);
+
+/* ---- content.c ---- */
+/* Show the frame's content URL, refetching when the server's X-Next-Wake-In
+ * or the heartbeat comes due; falls back to the Connected screen. */
+void content_start(const char *ssid, const char *ip);

@@ -1,7 +1,7 @@
 /*
- * PhotoPainter firmware, stage 1: boot, join a known Wi-Fi network, or
- * fall back to a setup access point with a QR code on the e-ink panel and a
- * captive-portal web page for Wi-Fi configuration.
+ * PhotoPainter firmware: boot, join a known Wi-Fi network and show the frame's
+ * content URL (content.c), or fall back to a setup access point with a QR code
+ * on the e-ink panel and a captive-portal web page for Wi-Fi configuration.
  */
 #include "app.h"
 #include <string.h>
@@ -14,6 +14,8 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_idf_version.h"
+#include "esp_core_dump.h"
+#include "esp_app_desc.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -70,13 +72,44 @@ void cloud_fill_status(cJSON *d) {
     cJSON_AddNumberToObject(d, "freeHeap", esp_get_free_heap_size());
 }
 
+/* If the last run panicked, summarise the saved core dump into the boot event
+ * and erase it. Decode with: xtensa-esp32s3-elf-addr2line -pfiaC -e build/photopainter.elf <pc> <backtrace...> */
+static void add_crash(cJSON *d) {
+    if (esp_core_dump_image_check() != ESP_OK) return;
+    esp_core_dump_summary_t *s = calloc(1, sizeof(*s));
+    if (s && esp_core_dump_get_summary(s) == ESP_OK) {
+        cJSON *c = cJSON_AddObjectToObject(d, "crash");
+        char buf[16 * 11 + 1] = "";
+        cJSON_AddStringToObject(c, "task", s->exc_task);
+        snprintf(buf, sizeof(buf), "0x%08lx", (unsigned long)s->exc_pc);
+        cJSON_AddStringToObject(c, "pc", buf);
+        buf[0] = 0;
+        for (uint32_t i = 0; i < s->exc_bt_info.depth && i < 16; i++)
+            snprintf(buf + strlen(buf), sizeof(buf) - strlen(buf), "%s0x%08lx", i ? " " : "",
+                     (unsigned long)s->exc_bt_info.bt[i]);
+        cJSON_AddStringToObject(c, "backtrace", buf);
+        cJSON_AddBoolToObject(c, "backtraceCorrupted", s->exc_bt_info.corrupted);
+        cJSON_AddNumberToObject(c, "cause", s->ex_info.exc_cause);
+        snprintf(buf, sizeof(buf), "0x%08lx", (unsigned long)s->ex_info.exc_vaddr);
+        cJSON_AddStringToObject(c, "vaddr", buf);
+        cJSON_AddStringToObject(c, "elf", (const char *)s->app_elf_sha256);   /* NUL-terminated hex */
+        ESP_LOGW(TAG, "previous run crashed in task %s at 0x%08lx", s->exc_task, (unsigned long)s->exc_pc);
+    }
+    free(s);
+    esp_core_dump_image_erase();
+}
+
 static void report_boot(void) {
     cJSON *d = cJSON_CreateObject();
     cJSON_AddStringToObject(d, "deviceId", g_device_id);
     cJSON_AddStringToObject(d, "fw", FW_VERSION);
     cJSON_AddStringToObject(d, "idf", esp_get_idf_version());
     cJSON_AddStringToObject(d, "resetReason", reset_reason());
+    add_crash(d);
     add_power(d);
+    /* raw AXP2101 latches: why the PMIC last cut and restored power */
+    if (pmic_power_on_reason() >= 0) cJSON_AddNumberToObject(d, "pmicOn", pmic_power_on_reason());
+    if (pmic_power_off_reason() >= 0) cJSON_AddNumberToObject(d, "pmicOff", pmic_power_off_reason());
     cJSON *disp = cJSON_AddObjectToObject(d, "display");
     cJSON_AddNumberToObject(disp, "width", 800);
     cJSON_AddNumberToObject(disp, "height", 480);
@@ -145,7 +178,7 @@ void app_main(void) {
                     start_mdns();
                     portal_set_scan(scan, n_scan);
                     portal_start(false);
-                    screen_connected(saved[i].ssid, ip);
+                    content_start(saved[i].ssid, ip);   /* content, or the Connected screen */
                     return;   /* stay awake serving the web UI (no sleep policy yet) */
                 }
                 info.failed[info.n_failed] = saved[i].ssid;

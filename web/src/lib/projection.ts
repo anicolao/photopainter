@@ -2,7 +2,7 @@
  * Pure projection of the event streams into per-frame state. Nothing here is
  * stored: it is recomputed from events whenever they change.
  */
-import { compareEvents, type BootData, type DomainEvent, type RefreshData, type StatusData, type TelemetryEvent, type WifiData } from './events';
+import { compareEvents, type BootData, type ContentFailedData, type DomainEvent, type RefreshData, type StatusData, type TelemetryEvent, type WifiData } from './events';
 
 export interface FrameState {
 	frameId: string;
@@ -18,6 +18,12 @@ export interface FrameState {
 	wifi?: { at: number; data: WifiData };
 	lastRefresh?: { at: number; data: RefreshData };
 	lastStatus?: { at: number; data: StatusData };
+	/** Latest observation that included a battery reading (boot or status). */
+	lastBattery?: { at: number; data: StatusData };
+	/** Latest successful content refresh: what the panel shows, if lastRefresh is this. */
+	lastContent?: { at: number; data: RefreshData };
+	/** Unresolved content problem (cleared by a later content refresh or recovery). */
+	contentError?: { at: number; data: ContentFailedData };
 	lastError?: { at: number; message: string };
 }
 
@@ -65,12 +71,23 @@ export function project(events: readonly DomainEvent[], telemetry: readonly Tele
 				f.deviceId = e.data.deviceId;
 				if (!f.renamed) f.name = `PhotoPainter-${e.data.deviceId}`;
 				f.lastBoot = { at: e.receivedAt, bootId: e.bootId, data: e.data };
+				noteBattery(f, e.receivedAt, e.data);
 				break;
 			case 'wifiConnected':
 				f.wifi = { at: e.receivedAt, data: e.data };
 				break;
 			case 'displayRefreshed':
 				f.lastRefresh = { at: e.receivedAt, data: e.data };
+				if (e.data.screen === 'content' && e.data.ok) {
+					f.lastContent = { at: e.receivedAt, data: e.data };
+					f.contentError = undefined;
+				}
+				break;
+			case 'contentFailed':
+				f.contentError = { at: e.receivedAt, data: e.data };
+				break;
+			case 'contentRecovered':
+				f.contentError = undefined;
 				break;
 		}
 	}
@@ -84,12 +101,25 @@ export function project(events: readonly DomainEvent[], telemetry: readonly Tele
 		const f = frames.get(t.frameId);
 		if (!f) continue;
 		f.lastSeen = Math.max(f.lastSeen, t.receivedAt);
-		if (t.type === 'status') f.lastStatus = { at: t.receivedAt, data: t.data };
+		if (t.type === 'status') {
+			f.lastStatus = { at: t.receivedAt, data: t.data };
+			noteBattery(f, t.receivedAt, t.data);
+		}
 		else if (t.data.level === 'E') f.lastError = { at: t.receivedAt, message: `${t.data.tag}: ${t.data.message}` };
 	}
 
 	for (const f of frames.values()) if (!f.name) f.name = f.deviceId ? `PhotoPainter-${f.deviceId}` : f.frameId.slice(0, 8);
 	return frames;
+}
+
+function noteBattery(f: FrameState, at: number, d: StatusData) {
+	if (d.batteryMv === undefined && d.batteryPercent === undefined) return;
+	if (!f.lastBattery || at >= f.lastBattery.at) f.lastBattery = { at, data: d };
+}
+
+/** The content image the panel shows now, if its last refresh was content. */
+export function displayed(f: FrameState): { at: number; data: RefreshData } | undefined {
+	return f.lastContent && f.lastRefresh && f.lastRefresh.at === f.lastContent.at ? f.lastContent : undefined;
 }
 
 function applyUser(f: FrameState, e: DomainEvent) {
@@ -101,12 +131,13 @@ function applyUser(f: FrameState, e: DomainEvent) {
 	}
 }
 
-/** Battery reading from the most recent observation (status or boot). */
+/**
+ * Battery from the most recent observation that has a reading. (Boot events
+ * from firmware before 0.3.0 carry none; picking the newest observation
+ * regardless made the battery vanish after every reboot.)
+ */
 export function battery(f: FrameState): { percent?: number; mv?: number; charging?: boolean; vbus?: boolean; at: number } | undefined {
-	const s = f.lastStatus, b = f.lastBoot;
-	const src = s && (!b || s.at >= b.at) ? s : b;
-	if (!src) return undefined;
-	const d = src.data;
-	if (d.batteryMv === undefined && d.batteryPercent === undefined) return undefined;
-	return { percent: d.batteryPercent, mv: d.batteryMv, charging: d.charging, vbus: d.vbus, at: src.at };
+	const b = f.lastBattery;
+	if (!b) return undefined;
+	return { percent: b.data.batteryPercent, mv: b.data.batteryMv, charging: b.data.charging, vbus: b.data.vbus, at: b.at };
 }

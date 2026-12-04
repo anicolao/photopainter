@@ -8,6 +8,9 @@ rules_version = '2';
 //                   display facts and user input (rename, content URL).
 //   telemetry/{id}  high-volume frame observations (status heartbeats, log
 //                   lines), read per frame with a limit.
+//   images/{id}     immutable PNGs a frame displayed, content-addressed by
+//                   the first 128 bits of their SHA-256 (the admin UI checks).
+//                   A displayRefreshed event refers to one by ID.
 //
 // A frame is identified by its Firebase anonymous UID and may only write events
 // about itself. Any signed-in (anonymous) admin user may append user events.
@@ -54,7 +57,12 @@ service cloud.firestore {
     }
 
     function validFrameEvent(d) {
-      return d.type in ['boot', 'wifiConnected', 'displayRefreshed'];
+      return d.type in ['boot', 'wifiConnected', 'displayRefreshed']
+          || (d.type == 'contentFailed'
+                && d.data.keys().hasOnly(['url', 'status', 'error'])
+                && str(d.data.url, 0, 2048) && d.data.status is int && str(d.data.error, 0, 256))
+          || (d.type == 'contentRecovered'
+                && d.data.keys().hasOnly(['url']) && str(d.data.url, 0, 2048));
     }
 
     function validTelemetry(d) {
@@ -72,6 +80,18 @@ service cloud.firestore {
         && ((fromFrame(request.resource.data) && validFrameEvent(request.resource.data))
             || (fromUser(request.resource.data) && validUserEvent(request.resource.data)));
       allow update, delete: if false;
+    }
+
+    match /images/{imageId} {
+      function validImage(d) {
+        return imageId.matches('[0-9a-f]{32}')
+          && d.keys().hasOnly(['png']) && d.png is bytes && d.png.size() <= 65536;
+      }
+      allow read: if signedIn();
+      allow create: if signedIn() && validImage(request.resource.data);
+      // rewriting identical bytes (a frame retrying its commit) is allowed; changing them is not
+      allow update: if signedIn() && request.resource.data == resource.data;
+      allow delete: if false;
     }
 
     match /telemetry/{eventId} {

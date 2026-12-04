@@ -13,6 +13,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
+#include "mbedtls/base64.h"
 
 static const char *TAG = "cloud";
 
@@ -21,6 +23,7 @@ static const char *TAG = "cloud";
 #define API_KEY    "AIzaSyDNwiD3g0Nah8VMgAiq76GadJAKWvwiVQ4"
 #define DOCS       "projects/" PROJECT_ID "/databases/(default)/documents"
 #define COMMIT_URL "https://firestore.googleapis.com/v1/" DOCS ":commit"
+#define QUERY_URL  "https://firestore.googleapis.com/v1/" DOCS ":runQuery"
 #define SIGNUP_URL "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" API_KEY
 #define REFRESH_URL "https://securetoken.googleapis.com/v1/token?key=" API_KEY
 
@@ -34,9 +37,12 @@ typedef struct {
     char type[24];
     int64_t uptime_us;
     char *data;            /* unformatted JSON object */
+    char *image_id;        /* optional images/<id> written in the same commit */
+    char *image_b64;
 } item_t;
 
 static QueueHandle_t s_q;
+static SemaphoreHandle_t s_auth;   /* guards the tokens and their use */
 static TaskHandle_t s_task;
 static char s_boot_id[33];
 static char s_uid[129];
@@ -47,6 +53,7 @@ static volatile int s_dropped;
 static int s_log_budget = LOG_BUDGET_PER_MIN;
 static int64_t s_log_window_us;
 static vprintf_like_t s_orig_vprintf;
+static void load_identity(void);
 
 static void rand_hex(char *out, int bytes) {
     for (int i = 0; i < bytes; i++) snprintf(out + 2 * i, 3, "%02x", (unsigned)(esp_random() & 0xff));
@@ -56,17 +63,35 @@ const char *cloud_frame_id(void) { return s_uid; }
 
 /* ---------------------------------------------------------------- queue */
 
-static void enqueue(bool telemetry, const char *type, cJSON *data) {
-    if (!s_q) { cJSON_Delete(data); return; }
-    item_t it = { .telemetry = telemetry, .uptime_us = esp_timer_get_time() };
+static void enqueue_item(bool telemetry, const char *type, cJSON *data, char *image_id, char *image_b64) {
+    if (!s_q) { cJSON_Delete(data); free(image_id); free(image_b64); return; }
+    item_t it = { .telemetry = telemetry, .uptime_us = esp_timer_get_time(),
+                  .image_id = image_id, .image_b64 = image_b64 };
     rand_hex(it.id, 16);
     strlcpy(it.type, type, sizeof(it.type));
     it.data = cJSON_PrintUnformatted(data ? data : cJSON_CreateObject());
     cJSON_Delete(data);
     if (!it.data || xQueueSend(s_q, &it, 0) != pdTRUE) {
         free(it.data);
+        free(it.image_id);
+        free(it.image_b64);
         s_dropped++;
     }
+}
+
+static void enqueue(bool telemetry, const char *type, cJSON *data) { enqueue_item(telemetry, type, data, NULL, NULL); }
+
+void cloud_event_with_image(const char *type, cJSON *data, const char *image_id, const uint8_t *png, size_t len) {
+    size_t n = 0;
+    mbedtls_base64_encode(NULL, 0, &n, png, len);
+    char *b64 = malloc(n + 1);
+    if (!b64 || mbedtls_base64_encode((unsigned char *)b64, n + 1, &n, png, len) != 0) {
+        free(b64);
+        enqueue(false, type, data);
+        return;
+    }
+    b64[n] = 0;
+    enqueue_item(false, type, data, strdup(image_id), b64);
 }
 
 void cloud_event(const char *type, cJSON *data)     { enqueue(false, type, data); }
@@ -131,6 +156,8 @@ static int log_hook(const char *fmt, va_list ap) {
 void cloud_init(void) {
     if (s_q) return;
     s_q = xQueueCreate(QUEUE_LEN, sizeof(item_t));
+    s_auth = xSemaphoreCreateMutex();
+    load_identity();   /* before anything can authenticate, or a new identity would be registered */
     rand_hex(s_boot_id, 16);
     s_orig_vprintf = esp_log_set_vprintf(log_hook);
 }
@@ -329,6 +356,17 @@ static char *commit_body(const item_t *it) {
     snprintf(name, sizeof(name), DOCS "/%s/%s", it->telemetry ? "telemetry" : "events", it->id);
     cJSON *root = cJSON_CreateObject();
     cJSON *writes = cJSON_AddArrayToObject(root, "writes");
+    if (it->image_id && it->image_b64) {
+        /* upsert: content-addressed, so rewriting identical bytes is a no-op the rules allow */
+        char iname[160];
+        snprintf(iname, sizeof(iname), DOCS "/images/%s", it->image_id);
+        cJSON *iw = cJSON_CreateObject();
+        cJSON *iu = cJSON_AddObjectToObject(iw, "update");
+        cJSON_AddStringToObject(iu, "name", iname);
+        cJSON *ifields = cJSON_AddObjectToObject(iu, "fields");
+        cJSON_AddStringToObject(cJSON_AddObjectToObject(ifields, "png"), "bytesValue", it->image_b64);
+        cJSON_AddItemToArray(writes, iw);
+    }
     cJSON *w = cJSON_CreateObject();
     cJSON *upd = cJSON_AddObjectToObject(w, "update");
     cJSON_AddStringToObject(upd, "name", name);
@@ -364,10 +402,74 @@ static send_result_t send_item(const item_t *it) {
     return SEND_RETRY;
 }
 
+/* ------------------------------------------------------------ queries */
+
+static cJSON *field_filter(const char *field, const char *value) {
+    cJSON *f = cJSON_CreateObject();
+    cJSON *ff = cJSON_AddObjectToObject(f, "fieldFilter");
+    cJSON_AddStringToObject(cJSON_AddObjectToObject(ff, "field"), "fieldPath", field);
+    cJSON_AddStringToObject(ff, "op", "EQUAL");
+    cJSON_AddStringToObject(cJSON_AddObjectToObject(ff, "value"), "stringValue", value);
+    return f;
+}
+
+int cloud_content_url(char *out, size_t cap) {
+    out[0] = 0;
+    if (!s_auth) return -1;
+    xSemaphoreTake(s_auth, portMAX_DELAY);
+    if (!authenticate()) { xSemaphoreGive(s_auth); return -1; }
+
+    /* latest contentUrlSet event for this frame (index: frameId, type, receivedAt desc) */
+    cJSON *root = cJSON_CreateObject();
+    cJSON *q = cJSON_AddObjectToObject(root, "structuredQuery");
+    cJSON *from = cJSON_AddArrayToObject(q, "from");
+    cJSON *c = cJSON_CreateObject();
+    cJSON_AddStringToObject(c, "collectionId", "events");
+    cJSON_AddItemToArray(from, c);
+    cJSON *cf = cJSON_AddObjectToObject(cJSON_AddObjectToObject(q, "where"), "compositeFilter");
+    cJSON_AddStringToObject(cf, "op", "AND");
+    cJSON *filters = cJSON_AddArrayToObject(cf, "filters");
+    cJSON_AddItemToArray(filters, field_filter("frameId", s_uid));
+    cJSON_AddItemToArray(filters, field_filter("type", "contentUrlSet"));
+    cJSON *ob = cJSON_CreateObject();
+    cJSON_AddStringToObject(cJSON_AddObjectToObject(ob, "field"), "fieldPath", "receivedAt");
+    cJSON_AddStringToObject(ob, "direction", "DESCENDING");
+    cJSON_AddItemToArray(cJSON_AddArrayToObject(q, "orderBy"), ob);
+    cJSON_AddNumberToObject(q, "limit", 1);
+    char *body = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+
+    static char resp[8192];
+    int st = body ? post(QUERY_URL, "application/json", s_id_token, body, resp, sizeof(resp)) : -1;
+    free(body);
+    if (st == 401) s_token_expiry_us = 0;
+    xSemaphoreGive(s_auth);
+    if (st != 200) {
+        ESP_LOGW(TAG, "content URL query failed (HTTP %d): %.200s", st, resp);
+        return -1;
+    }
+    /* [{"document": {"fields": {"data": {"mapValue": {"fields": {"url": {"stringValue": ...}}}}}}}] */
+    cJSON *j = cJSON_Parse(resp);
+    int result = 0;
+    cJSON *doc = cJSON_GetObjectItem(cJSON_GetArrayItem(j, 0), "document");
+    if (doc) {
+        cJSON *url = cJSON_GetObjectItem(cJSON_GetObjectItem(cJSON_GetObjectItem(cJSON_GetObjectItem(
+            cJSON_GetObjectItem(cJSON_GetObjectItem(doc, "fields"), "data"), "mapValue"), "fields"), "url"),
+            "stringValue");
+        if (cJSON_IsString(url)) {
+            strlcpy(out, url->valuestring, cap);
+            result = 1;
+        }
+    } else if (!cJSON_IsArray(j)) {
+        result = -1;
+    }
+    cJSON_Delete(j);
+    return result;
+}
+
 /* ----------------------------------------------------------------- task */
 
 static void cloud_task(void *arg) {
-    load_identity();
     esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
     esp_netif_sntp_init(&sntp);
     esp_netif_sntp_sync_wait(pdMS_TO_TICKS(5000));   /* best effort; clientTime is optional */
@@ -387,15 +489,21 @@ static void cloud_task(void *arg) {
         }
         if (!have) have = xQueueReceive(s_q, &it, pdMS_TO_TICKS(5000)) == pdTRUE;
         if (!have) continue;
+        xSemaphoreTake(s_auth, portMAX_DELAY);
         if (!authenticate()) {
+            xSemaphoreGive(s_auth);
             vTaskDelay(pdMS_TO_TICKS(backoff_ms));
             backoff_ms = backoff_ms < 60000 ? backoff_ms * 2 : 60000;
             continue;
         }
-        switch (send_item(&it)) {
+        send_result_t res = send_item(&it);
+        xSemaphoreGive(s_auth);
+        switch (res) {
         case SEND_OK:
         case SEND_DROP:
             free(it.data);
+            free(it.image_id);
+            free(it.image_b64);
             have = false;
             backoff_ms = 2000;
             break;
