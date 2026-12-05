@@ -25,7 +25,8 @@ try {
 		exists = false;
 	}
 	if (exists) g(['reset', '--hard', 'FETCH_HEAD']);
-	for (const name of fs.readdirSync(temp)) if (name !== '.git') fs.rmSync(path.join(temp, name), { recursive: true, force: true });
+	// keep the PR previews (pr<N>/, managed by .github/workflows/pages.yml)
+	for (const name of fs.readdirSync(temp)) if (name !== '.git' && !/^pr\d+$/.test(name)) fs.rmSync(path.join(temp, name), { recursive: true, force: true });
 	fs.cpSync(dist, temp, { recursive: true });
 	fs.writeFileSync(path.join(temp, '.nojekyll'), '');
 	fs.writeFileSync(path.join(temp, 'version.json'),

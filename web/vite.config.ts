@@ -2,8 +2,8 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
-// Served from https://anicolao.github.io/photopainter/
-const base = process.env.NODE_ENV === 'production' ? '/photopainter' : '';
+// Served from https://anicolao.github.io/photopainter/ (PR previews: BASE_PATH=/photopainter/prN)
+const base = process.env.BASE_PATH ?? (process.env.NODE_ENV === 'production' ? '/photopainter' : '');
 
 export default defineConfig({
 	plugins: [
