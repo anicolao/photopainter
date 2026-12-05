@@ -2,11 +2,14 @@
 	import { resolve } from '$app/paths';
 	import { live } from '#lib/live.svelte.ts';
 	import { ago, health } from '#lib/health.ts';
-	import { battery, displayed } from '#lib/projection.ts';
+	import { battery, displayed, isRemoved } from '#lib/projection.ts';
 	import Displayed from '#lib/Displayed.svelte';
 
 	live.start();
-	const frames = $derived([...live.frames.values()].sort((a, b) => a.name.localeCompare(b.name)));
+	let showRemoved = $state(false);
+	const all = $derived([...live.frames.values()].sort((a, b) => a.name.localeCompare(b.name)));
+	const removed = $derived(all.filter(isRemoved).length);
+	const frames = $derived(showRemoved ? all : all.filter((f) => !isRemoved(f)));
 </script>
 
 <h1>Frames</h1>
@@ -17,6 +20,10 @@
 	<p class="mut">No frame has reported yet. Frames register themselves the first time they connect to Wi-Fi.</p>
 {/if}
 
+{#if removed}
+	<p class="mut small"><label><input type="checkbox" bind:checked={showRemoved} /> Show {removed} removed frame{removed === 1 ? '' : 's'}</label></p>
+{/if}
+
 <div class="grid">
 	{#each frames as f (f.frameId)}
 		{@const h = health(f, live.now)}
@@ -25,7 +32,7 @@
 		<a class="card frame" href={`${resolve('/frame')}?id=${encodeURIComponent(f.frameId)}`}>
 			<div class="top">
 				<span class="name">{f.name}</span>
-				<span class="pill {h}">{h}</span>
+				<span class="pill {h}">{isRemoved(f) ? 'removed' : h}</span>
 			</div>
 			<div class="mut">Last seen {ago(f.lastSeen, live.now)}</div>
 			{#if shown?.data.image}<div class="thumb"><Displayed id={shown.data.image} battery={shown.data.battery} width={f.lastBoot?.data.display?.width} height={f.lastBoot?.data.display?.height} /></div>{/if}

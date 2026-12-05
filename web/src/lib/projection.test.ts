@@ -47,6 +47,15 @@ describe('project', () => {
 	});
 });
 
+describe('removing a frame', () => {
+	it('hides it until it reports again, or is restored', async () => {
+		const { isRemoved } = await import('./projection');
+		expect(isRemoved(project([boot('A', 100), user('A', 200, 'removed', {})]).get('A')!)).toBe(true);
+		expect(isRemoved(project([boot('A', 100), user('A', 200, 'removed', {}), boot('A', 300)]).get('A')!)).toBe(false);
+		expect(isRemoved(project([boot('A', 100), user('A', 200, 'removed', {}), user('A', 250, 'restored', {})]).get('A')!)).toBe(false);
+	});
+});
+
 describe('battery', () => {
 	const status = (id: string, at: number, data: object): TelemetryEvent =>
 		parseTelemetry(`t${++n}`, { schema: 1, frameId: id, actor: id, receivedAt: at, source: 'frame', bootId: 'b1', uptimeMs: 10, type: 'status', data })!;

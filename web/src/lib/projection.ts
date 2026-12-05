@@ -25,6 +25,8 @@ export interface FrameState {
 	/** Unresolved content problem (cleared by a later content refresh or recovery). */
 	contentError?: { at: number; data: ContentFailedData };
 	lastError?: { at: number; message: string };
+	/** When a user removed it from the list (cleared by "restored"). */
+	removedAt?: number;
 }
 
 export type Frames = Map<string, FrameState>;
@@ -128,7 +130,16 @@ function applyUser(f: FrameState, e: DomainEvent) {
 		f.renamed = true;
 	} else if (e.type === 'contentUrlSet') {
 		f.contentUrl = e.data.url;
+	} else if (e.type === 'removed') {
+		f.removedAt = e.receivedAt;
+	} else if (e.type === 'restored') {
+		f.removedAt = undefined;
 	}
+}
+
+/** Removed from the list and silent since: a frame that reports again comes back by itself. */
+export function isRemoved(f: FrameState): boolean {
+	return f.removedAt !== undefined && f.removedAt > f.lastSeen;
 }
 
 /**

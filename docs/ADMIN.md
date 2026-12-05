@@ -19,6 +19,7 @@ records something that cannot be recomputed later:
 | frame | `contentFailed` / `contentRecovered` | a content problem (URL, HTTP status, message), reported once; and its end |
 | user | `renamed` | new name |
 | user | `contentUrlSet` | URL (empty clears it) |
+| user | `removed` / `restored` | — (hides the frame from the list until it reports again / shows it) |
 | frame (telemetry) | `status` | once per wake (and every 15 min while awake): battery, USB, charging, RSSI, free heap, dropped log count; wake kind, wakes since cold boot, connect time, time awake, upcoming sleep; wakes since the last report that couldn't get online (`missedWakes`, `missedWhy`) |
 | frame (telemetry) | `log` | ESP_LOGW/ESP_LOGE lines (rate-limited to 20/min) and notable info lines |
 
@@ -72,7 +73,7 @@ appears after a cold boot.
 - The browser also uses a persistent anonymous identity; there is no sign-in screen.
 - Rules (`firebase/firestore.rules`): signed-in users can read everything; a
   frame can only append frame events with its own UID; any signed-in user can
-  append `renamed` / `contentUrlSet`; everything is append-only and validated.
+  append `renamed` / `contentUrlSet` / `removed` / `restored`; everything is append-only and validated.
 - **Current limitation:** anyone who opens the site can read all frames' events
   (including Wi-Fi SSIDs and LAN IPs) and rename or reconfigure any frame.
   Device claiming / ownership is still to be designed.
