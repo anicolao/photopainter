@@ -79,6 +79,18 @@ describe('content', () => {
 	});
 });
 
+describe('health of a sleeping frame', () => {
+	const status = (at: number, data: object): TelemetryEvent =>
+		parseTelemetry(`t${++n}`, { schema: 1, frameId: 'A', actor: 'A', receivedAt: at, source: 'frame', bootId: 'b1', uptimeMs: 10, type: 'status', data })!;
+	it('expects the next report after the announced sleep', () => {
+		const f = project([boot('A', 0)], [status(1000, { sleepS: 300 })]).get('A')!;
+		const min = 60_000;
+		expect(health(f, 1000 + 7 * min)).toBe('online');
+		expect(health(f, 1000 + 10 * min)).toBe('quiet');
+		expect(health(f, 1000 + 20 * min)).toBe('overdue');
+	});
+});
+
 describe('health', () => {
 	it('classifies by time since last report', () => {
 		const f = project([boot('A', 0)]).get('A')!;

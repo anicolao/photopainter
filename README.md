@@ -25,7 +25,12 @@ background.
   <https://anicolao.github.io/photopainter/> (Firestore, anonymous auth,
   event-sourced; see `docs/ADMIN.md`).
 
-Not yet: content fetching, deep sleep / battery policy, OTA.
+- Shows the frame's content URL (an 800×480 indexed PNG, e.g. the hm weight
+  chart) with a battery icon in the lower right (green > 60%, yellow 30–60%,
+  red < 30%), and deep-sleeps between checks (5 minutes for now). See the
+  wake cycle in `docs/ADMIN.md`.
+
+Not yet: longer sleeps, OTA.
 
 ## Build and flash
 

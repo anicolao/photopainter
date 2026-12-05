@@ -13,12 +13,13 @@ records something that cannot be recomputed later:
 
 | Source | Type | Facts |
 | --- | --- | --- |
-| frame | `boot` | firmware/IDF version, reset reason, battery mV/%, USB power, charging, display geometry, short device ID |
-| frame | `wifiConnected` | SSID, RSSI, channel, IP, time to connect |
-| frame | `displayRefreshed` | which screen, success, duration |
+| frame | `boot` | cold boots only: firmware/IDF version, reset reason, battery mV/%, USB power, charging, display geometry, short device ID, AXP2101 power on/off latches, and a crash summary (task, PC, backtrace) if the previous run panicked |
+| frame | `wifiConnected` | cold boots only: SSID, RSSI, channel, IP, time to connect |
+| frame | `displayRefreshed` | which screen, success, duration; for `content`: URL, image ID (`images/<id>`, the PNG if ≤ 64 KB), size, fetch time, server's suggested wake, battery icon colour drawn over it |
+| frame | `contentFailed` / `contentRecovered` | a content problem (URL, HTTP status, message), reported once; and its end |
 | user | `renamed` | new name |
 | user | `contentUrlSet` | URL (empty clears it) |
-| frame (telemetry) | `status` | heartbeat every 15 min: battery, USB, charging, RSSI, free heap, dropped log count |
+| frame (telemetry) | `status` | once per wake (and every 15 min while awake): battery, USB, charging, RSSI, free heap, dropped log count; wake kind, wakes since cold boot, connect time, time awake, upcoming sleep |
 | frame (telemetry) | `log` | ESP_LOGW/ESP_LOGE lines (rate-limited to 20/min) and notable info lines |
 
 Two collections, same document shape:
@@ -45,9 +46,22 @@ malformed document rather than guessing.
 A frame appears in the list once it has sent a frame-sourced event. User
 events for an ID that has never reported are kept and applied if it reports.
 
-Health is about communication, not proof of life: **online** if the frame
-reported within a heartbeat (15 min) plus 5 min grace, **quiet** within three
-heartbeats, otherwise **overdue**.
+Health is about communication, not proof of life. The expected interval is
+the sleep the frame announced in its latest status (else 15 min): **online**
+if it reported within that plus 3 min, **quiet** within three intervals plus
+3 min, otherwise **overdue**.
+
+## Wake cycle
+
+A cold boot (power button, USB plug, flash) reports `boot` and
+`wifiConnected`, shows content, then stays awake 2 minutes for the local web
+UI. After that the frame deep-sleeps; each timer wake connects, checks the
+content URL (conditional GET; the panel is only redrawn when the image or
+the battery icon colour changes), sends one `status` record, waits for its
+reports to be delivered and sleeps again for the sooner of the server's
+`X-Next-Wake-In` and 5 minutes. If Wi-Fi is unavailable on a timer wake, the
+panel is left alone and the frame retries in 5 minutes; the setup screen only
+appears after a cold boot.
 
 ## Identity and security
 

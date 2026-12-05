@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include "esp_wifi_types.h"
 
-#define FW_VERSION "0.3.0"
+#define FW_VERSION "0.4.0"
 #define MAX_SAVED 8
 #define MAX_SCAN  20
 
@@ -78,6 +78,9 @@ void screen_show_content(const char *sig, struct cJSON *extra, const char *image
 bool png_to_framebuffer(const uint8_t *png, size_t len, char *err, size_t errlen);
 
 /* ---- content.c ---- */
-/* Show the frame's content URL, refetching when the server's X-Next-Wake-In
- * or the heartbeat comes due; falls back to the Connected screen. */
-void content_start(const char *ssid, const char *ip);
+/* Longest deep sleep between content checks (short while verifying the cycle). */
+#define CONTENT_MAX_SLEEP_S (5 * 60)
+/* Show the frame's content URL (or the Connected screen) once; blocks and
+ * returns seconds until the next check: the sooner of the server's
+ * X-Next-Wake-In and CONTENT_MAX_SLEEP_S. */
+int content_run(const char *ssid, const char *ip);

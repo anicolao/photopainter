@@ -62,6 +62,8 @@ export interface RefreshData {
 	fetchMs?: number;
 	/** the server's suggested next fetch (X-Next-Wake-In), seconds */
 	nextWakeInS?: number;
+	/** battery icon colour drawn over the image ('green' | 'yellow' | 'red' | 'none') */
+	battery?: string;
 }
 
 export interface ContentFailedData {
@@ -79,6 +81,15 @@ export interface StatusData {
 	rssi?: number;
 	freeHeap?: number;
 	droppedLogs?: number;
+	/** Sent once per wake: 'timer' for a deep-sleep wake, else the cold-boot reset reason. */
+	wake?: string;
+	/** Timer wakes since the last cold boot. */
+	wakes?: number;
+	connectMs?: number;
+	/** Time awake when the report was made. */
+	awakeMs?: number;
+	/** How long the frame is about to sleep. */
+	sleepS?: number;
 }
 
 export interface LogData {
