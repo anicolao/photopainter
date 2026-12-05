@@ -32,6 +32,12 @@ describe('drain', () => {
 		expect(drain([r(0, 90, 4100), r(10, 90, 4098)])!.percentPerHour).toBeUndefined();
 		expect(drain([r(0, 90, 4100, true)])).toBeUndefined();
 	});
+	it('counts wakes that could not report into the cycle length', () => {
+		const rs = [r(0, 90, 4100), r(5, 90, 4100), { ...r(20, 89, 4090), missed: 2 }, r(25, 89, 4088)];
+		const d = drain(rs)!;
+		expect(d.wakes).toBe(6);
+		expect(d.meanCycleS).toBeCloseTo(300);
+	});
 	it('ignores impossible voltage readings', () => {
 		const rs = [r(0, 90, 4100), { ...r(20, 90, 0), mv: undefined }, r(40, 89, 4090)];
 		expect(drain(rs)!.mvPerHour).toBeCloseTo(-15);

@@ -47,7 +47,7 @@ static char s_ssid[33], s_ip[16];
  * prev: the bucket the panel shows now ("" if none). */
 static const char *battery_bucket(const char *prev) {
     int p = pmic_battery_percent();
-    if (p < 0) return "none";
+    if (p < 0) return prev[0] ? prev : "none";   /* no reading: keep what's shown, don't redraw */
     const char *raw = p > 60 ? "green" : p >= 30 ? "yellow" : "red";
     int lo = -1, hi = 101;
     if (!strcmp(prev, "green")) lo = 57;

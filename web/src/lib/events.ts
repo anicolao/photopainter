@@ -39,6 +39,11 @@ export interface BootData {
 	/** Raw AXP2101 power-on source / power-off cause latches. */
 	pmicOn?: number;
 	pmicOff?: number;
+	/** Whether the PMIC kept power through whatever restarted the frame (its
+	 *  scratch-register marker survived): false means a battery/PMIC power loss. */
+	pmicKept?: boolean;
+	/** If kept: what the frame had last told the PMIC it was doing. */
+	pmicPrev?: 'awake' | 'asleep' | 'unknown';
 }
 
 export interface WifiData {
@@ -90,6 +95,9 @@ export interface StatusData {
 	awakeMs?: number;
 	/** How long the frame is about to sleep. */
 	sleepS?: number;
+	/** Timer wakes since the previous delivered status that couldn't get online, and the last reason. */
+	missedWakes?: number;
+	missedWhy?: string;
 }
 
 export interface LogData {
