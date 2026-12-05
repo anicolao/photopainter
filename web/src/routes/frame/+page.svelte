@@ -5,6 +5,8 @@
 	import { ago, health } from '#lib/health.ts';
 	import { battery, displayed } from '#lib/projection.ts';
 	import Displayed from '#lib/Displayed.svelte';
+	import BatteryChart from '#lib/BatteryChart.svelte';
+	import { drain, readings } from '#lib/battery.ts';
 	import { appendUserEvent, watchFrameTelemetry } from '#lib/firebase.ts';
 	import type { DomainEvent, TelemetryEvent } from '#lib/events.ts';
 
@@ -17,10 +19,13 @@
 	let showInfo = $state(false);
 	$effect(() => {
 		if (!id) return;
-		return watchFrameTelemetry(id, 200, (t, err) => {
+		return watchFrameTelemetry(id, 1000, (t, err) => {
 			if (!err) telemetry = t;
 		});
 	});
+	const power = $derived(readings(telemetry));
+	const est = $derived(drain(power));
+	const hrs = (h: number) => (h >= 48 ? `${(h / 24).toFixed(1)} days` : `${h.toFixed(1)} h`);
 	const logs = $derived(telemetry.filter((t) => t.type === 'log' && (showInfo || t.data.level !== 'I')));
 
 	let name = $state('');
@@ -153,6 +158,35 @@
 	</div>
 
 	<section class="card">
+		<h2>Battery &amp; power</h2>
+		<BatteryChart readings={power} />
+		{#if est}
+			<dl class="est">
+				<dt>On battery since</dt>
+				<dd>{fmt(est.from)} — {est.readings} readings, {est.wakes} timer wakes{#if est.meanCycleS}, one every {(est.meanCycleS / 60).toFixed(1)} min{/if}</dd>
+				<dt>Used so far</dt>
+				<dd>{est.percentUsed !== undefined ? `${est.percentUsed}% of gauge` : '—'} over {hrs((est.to - est.from) / 3600_000)}</dd>
+				<dt>Drain rate</dt>
+				<dd>
+					{#if est.percentPerHour !== undefined}
+						{(-est.percentPerHour).toFixed(2)} %/h{#if est.mvPerHour !== undefined} · {(-est.mvPerHour).toFixed(1)} mV/h{/if}
+					{:else}needs at least 30 minutes on battery{/if}
+				</dd>
+				<dt>Per wake cycle</dt>
+				<dd>{est.percentPerWake !== undefined ? `${(-est.percentPerWake).toFixed(3)} % per ${est.meanCycleS ? (est.meanCycleS / 60).toFixed(1) : '?'}-min cycle (sleep + ${est.meanAwakeS?.toFixed(0) ?? '?'} s awake)` : '—'}</dd>
+				<dt>Projected</dt>
+				<dd>{est.hoursToEmpty !== undefined ? `empty in ~${hrs(est.hoursToEmpty)} at this rate` : '—'}</dd>
+			</dl>
+			<p class="mut small">
+				A straight-line fit through the gauge readings since the frame was last unplugged. The gauge moves in 1%
+				steps, so early estimates are rough; the voltage slope settles sooner but isn't linear in charge.
+			</p>
+		{:else if power.length}
+			<p class="mut small">On USB power: unplug the frame to measure drain.</p>
+		{/if}
+	</section>
+
+	<section class="card">
 		<h2>Event history</h2>
 		<table>
 			<tbody>
@@ -169,7 +203,7 @@
 
 	<section class="card">
 		<div class="loghead">
-			<h2>Log (latest 200 telemetry records)</h2>
+			<h2>Log (from the latest 1000 telemetry records)</h2>
 			<label class="small"><input type="checkbox" bind:checked={showInfo} /> include info</label>
 		</div>
 		{#if logs.length === 0}<p class="mut">Nothing logged.</p>{/if}
@@ -191,6 +225,7 @@
 {/if}
 
 <style>
+	.est { margin-top: 10px; }
 	.shown { max-width: 640px; margin-bottom: 8px; }
 	.url { word-break: break-all; }
 	.head { display: flex; align-items: center; gap: 12px; }
