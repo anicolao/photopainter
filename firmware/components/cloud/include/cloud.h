@@ -39,6 +39,12 @@ void cloud_log(char level, const char *tag, const char *message);
  * was cleared), 0 if none was ever set, -1 if the query failed. */
 int cloud_content_url(char *out, size_t cap);
 
+/* Queue a status record now (battery, RSSI, ...), plus any fields in extra. */
+void cloud_status_now(cJSON *extra);
+/* Wait until everything queued so far has been delivered (or given up on).
+ * Returns false on timeout. Call before deep sleep. */
+bool cloud_flush(int timeout_ms);
+
 /* Frame ID (anonymous UID) once known, else "". */
 const char *cloud_frame_id(void);
 

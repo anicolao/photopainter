@@ -16,6 +16,8 @@
 #include "esp_idf_version.h"
 #include "esp_core_dump.h"
 #include "esp_app_desc.h"
+#include "esp_sleep.h"
+#include "esp_attr.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -129,6 +131,21 @@ static void report_wifi(const char *ssid, const char *ip, int64_t connect_us) {
     cloud_event("wifiConnected", d);
 }
 
+/* After a cold boot (power button, USB plug, flash) stay reachable this long
+ * for the local web UI before the first sleep. */
+#define AWAKE_AFTER_COLD_BOOT_S 120
+/* Wi-Fi unavailable on a timer wake: keep the panel as is and retry. */
+#define RETRY_SLEEP_S (5 * 60)
+
+static RTC_DATA_ATTR uint32_t s_wakes;   /* timer wakes since the last cold boot */
+
+static void sleep_for(int seconds, const char *why) {
+    ESP_LOGI(TAG, "sleeping %d s (%s), awake %lld ms", seconds, why, esp_timer_get_time() / 1000);
+    if (!cloud_flush(20000)) ESP_LOGW(TAG, "sleeping with undelivered reports");
+    esp_wifi_stop();
+    esp_deep_sleep((uint64_t)seconds * 1000000ULL);
+}
+
 static bool visible(const scan_entry_t *scan, int n, const char *ssid) {
     for (int i = 0; i < n; i++)
         if (strcmp(scan[i].ssid, ssid) == 0) return true;
@@ -141,7 +158,11 @@ void app_main(void) {
     cloud_init();  /* queue events/log lines from here on; delivered once online */
     pmic_init();   /* panel power rails must be on before any refresh */
     wifi_mgr_init();
-    report_boot();
+    /* A timer wake from deep sleep is routine: it reports one status record
+     * (telemetry), not boot/Wi-Fi events, so the event log stays small. */
+    bool woke = esp_reset_reason() == ESP_RST_DEEPSLEEP;
+    if (woke) s_wakes++;
+    else { s_wakes = 0; report_boot(); }
 
     static saved_net_t saved[MAX_SAVED];
     static scan_entry_t scan[MAX_SCAN];
@@ -167,19 +188,35 @@ void app_main(void) {
                 if (wifi_mgr_connect(saved[i].ssid, saved[i].pass, 20000, &r)) {
                     char ip[16];
                     wifi_mgr_ip(ip, sizeof(ip));
+                    int64_t connect_us = esp_timer_get_time() - t0;
                     ESP_LOGI(TAG, "online: '%s' %s", saved[i].ssid, ip);
-                    report_wifi(saved[i].ssid, ip, esp_timer_get_time() - t0);
-                    char note[160];
-                    if (netstore_get_str("note", note, sizeof(note))) {
-                        cloud_log('I', "setup", note);
-                        netstore_set_str("note", "");
+                    if (!woke) {
+                        report_wifi(saved[i].ssid, ip, connect_us);
+                        char note[160];
+                        if (netstore_get_str("note", note, sizeof(note))) {
+                            cloud_log('I', "setup", note);
+                            netstore_set_str("note", "");
+                        }
                     }
                     cloud_start();
-                    start_mdns();
-                    portal_set_scan(scan, n_scan);
-                    portal_start(false);
-                    content_start(saved[i].ssid, ip);   /* content, or the Connected screen */
-                    return;   /* stay awake serving the web UI (no sleep policy yet) */
+                    if (!woke) {
+                        start_mdns();
+                        portal_set_scan(scan, n_scan);
+                        portal_start(false);
+                    }
+                    int sleep_s = content_run(saved[i].ssid, ip);   /* content, or the Connected screen */
+                    cJSON *st = cJSON_CreateObject();
+                    cJSON_AddStringToObject(st, "wake", woke ? "timer" : reset_reason());
+                    cJSON_AddNumberToObject(st, "wakes", s_wakes);
+                    cJSON_AddNumberToObject(st, "connectMs", (double)(connect_us / 1000));
+                    cJSON_AddNumberToObject(st, "awakeMs", (double)(esp_timer_get_time() / 1000));
+                    cJSON_AddNumberToObject(st, "sleepS", sleep_s);
+                    cloud_status_now(st);
+                    if (!woke) {
+                        ESP_LOGI(TAG, "cold boot: staying awake %d s for the local web UI", AWAKE_AFTER_COLD_BOOT_S);
+                        vTaskDelay(pdMS_TO_TICKS(AWAKE_AFTER_COLD_BOOT_S * 1000));
+                    }
+                    sleep_for(sleep_s, "next content check");
                 }
                 info.failed[info.n_failed] = saved[i].ssid;
                 info.failed_why[info.n_failed++] = wifi_mgr_reason_str(r);
@@ -190,7 +227,13 @@ void app_main(void) {
         info.reason = info.n_failed ? SETUP_CONNECT_FAILED : SETUP_NOT_FOUND;
     }
 
-    /* Setup mode */
+    if (woke) {
+        /* don't replace the content with the setup screen over a Wi-Fi blip */
+        ESP_LOGW(TAG, "no Wi-Fi on timer wake; retrying later");
+        sleep_for(RETRY_SLEEP_S, "Wi-Fi unavailable");
+    }
+
+    /* Setup mode (stays awake) */
     static scan_entry_t nearby[MAX_SCAN];
     for (int s = 0; s < n_scan; s++) {
         bool is_saved = false;

@@ -42,6 +42,7 @@ typedef struct {
 } item_t;
 
 static QueueHandle_t s_q;
+static volatile bool s_in_flight;   /* an item has been taken from the queue but not settled */
 static SemaphoreHandle_t s_auth;   /* guards the tokens and their use */
 static TaskHandle_t s_task;
 static char s_boot_id[33];
@@ -487,7 +488,7 @@ static void cloud_task(void *arg) {
             s_dropped = 0;
             cloud_telemetry("status", d);
         }
-        if (!have) have = xQueueReceive(s_q, &it, pdMS_TO_TICKS(5000)) == pdTRUE;
+        if (!have) have = s_in_flight = xQueueReceive(s_q, &it, pdMS_TO_TICKS(500)) == pdTRUE;
         if (!have) continue;
         xSemaphoreTake(s_auth, portMAX_DELAY);
         if (!authenticate()) {
@@ -504,7 +505,7 @@ static void cloud_task(void *arg) {
             free(it.data);
             free(it.image_id);
             free(it.image_b64);
-            have = false;
+            have = s_in_flight = false;
             backoff_ms = 2000;
             break;
         case SEND_REAUTH:
@@ -516,6 +517,27 @@ static void cloud_task(void *arg) {
             break;
         }
     }
+}
+
+void cloud_status_now(cJSON *extra) {
+    cJSON *d = extra ? extra : cJSON_CreateObject();
+    cloud_fill_status(d);
+    if (s_dropped) cJSON_AddNumberToObject(d, "droppedLogs", s_dropped);
+    s_dropped = 0;
+    cloud_telemetry("status", d);
+}
+
+bool cloud_flush(int timeout_ms) {
+    if (!s_task) return false;   /* never went online: nothing can be delivered */
+    int64_t end = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+    /* idle twice in a row: the task sets s_in_flight just after taking an item */
+    for (int idle = 0; idle < 2;) {
+        bool busy = s_q && (uxQueueMessagesWaiting(s_q) > 0 || s_in_flight);
+        idle = busy ? 0 : idle + 1;
+        if (busy && esp_timer_get_time() > end) return false;
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    return true;
 }
 
 void cloud_start(void) {

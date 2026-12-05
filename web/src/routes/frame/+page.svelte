@@ -99,7 +99,7 @@
 	<section class="card">
 		<h2>Displaying</h2>
 		{#if shown?.data.image}
-			<div class="shown"><Displayed id={shown.data.image} /></div>
+			<div class="shown"><Displayed id={shown.data.image} battery={shown.data.battery} /></div>
 			<p class="mut small">
 				Since {fmt(shown.at)} ({ago(shown.at, live.now)}){#if shown.data.nextWakeInS} · server asked for a re-check after {Math.round(shown.data.nextWakeInS / 60)} min{/if}
 				<br /><span class="url">{shown.data.url}</span>
@@ -131,8 +131,8 @@
 			{#if msg}<p class="bad">{msg}</p>{/if}
 			<p class="mut small">
 				A PNG of exactly 800×480 using the panel's colours (an indexed image, e.g. the
-				<a href="https://anicolao.github.io/hm/">hm chart</a>). The frame checks within 15 minutes, sooner if the
-				server's <code>X-Next-Wake-In</code> says so.
+				<a href="https://anicolao.github.io/hm/">hm chart</a>). The frame picks up a change at its next wake
+				(at most 5 minutes), or sooner if the server's <code>X-Next-Wake-In</code> says so.
 			</p>
 		</section>
 
@@ -145,6 +145,8 @@
 				<dd>{#if bat}{bat.percent ?? '?'}% · {bat.mv ? `${(bat.mv / 1000).toFixed(2)} V` : '?'} · {bat.vbus ? (bat.charging ? 'USB, charging' : 'USB') : 'on battery'} <span class="mut">({ago(bat.at, live.now)})</span>{:else}—{/if}</dd>
 				<dt>Wi-Fi</dt><dd>{f.wifi ? `${f.wifi.data.ssid}, ${f.wifi.data.ip}, ${f.wifi.data.rssi} dBm` : '—'}</dd>
 				<dt>Display</dt><dd>{f.lastRefresh ? `${f.lastRefresh.data.screen} (${f.lastRefresh.data.ok ? 'ok' : 'failed'}) ${ago(f.lastRefresh.at, live.now)}` : '—'}</dd>
+				<dt>Sleep cycle</dt>
+				<dd>{#if f.lastStatus?.data.sleepS}{f.lastStatus.data.wake === 'timer' ? `timer wake #${f.lastStatus.data.wakes}` : `cold boot (${f.lastStatus.data.wake})`}: awake {((f.lastStatus.data.awakeMs ?? 0) / 1000).toFixed(0)} s, then sleeping {Math.round(f.lastStatus.data.sleepS / 60)} min — next report due {new Date(f.lastStatus.at + f.lastStatus.data.sleepS * 1000).toLocaleTimeString()}{:else}always on{/if}</dd>
 				<dt>Heap free</dt><dd>{f.lastStatus?.data.freeHeap ? `${Math.round(f.lastStatus.data.freeHeap / 1024)} KiB` : '—'}</dd>
 			</dl>
 		</section>
