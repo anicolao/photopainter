@@ -48,6 +48,8 @@ public:
         return n;
     }
     size_t write(uint8_t c) override { return write(&c, 1); }
+    /* the core's stream-to-stream copy writes only this much at a time (default 0) */
+    int availableForWrite() override { return overflow ? 0 : (int)(MAX_IMAGE - len); }
     int available() override { return 0; }
     int read() override { return -1; }
     int peek() override { return -1; }
@@ -76,9 +78,13 @@ static void report_failure(const char *url, int status, const char *error) {
 
 static int fetch_and_show(const char *url) {
     /* conditional GET only if the panel still shows this URL's image */
-    char stored_url[MAX_URL + 1], etag[96] = "";
-    bool cond = screen_shows_content() && netstore_get_str("c_url", stored_url, sizeof(stored_url)) &&
+    /* (heap, not stack: the loop's stack is only 4 KB) */
+    char etag[96] = "", *stored_url = (char *)malloc(MAX_URL + 1);
+    bool cond = stored_url && screen_shows_content() && netstore_get_str("c_url", stored_url, MAX_URL + 1) &&
                 strcmp(stored_url, url) == 0 && netstore_get_str("c_etag", etag, sizeof(etag)) && etag[0];
+    free(stored_url);
+    Serial.printf("content: GET %.80s%s (heap %u, largest %u, stack free %u)\n", url, cond ? " if changed" : "",
+                  ESP.getFreeHeap(), ESP.getMaxFreeBlockSize(), ESP.getFreeContStack());
 
     BufStream body;
     String got_etag;
@@ -101,10 +107,14 @@ static int fetch_and_show(const char *url) {
         http.collectHeaders(keep, 2);
         if (cond) http.addHeader("If-None-Match", etag);
         status = http.GET();
+        Serial.printf("content: HTTP %d after %lu ms\n", status, millis() - t0);
         if (status > 0) {
             got_etag = http.header("ETag");
             if (http.hasHeader("X-Next-Wake-In")) wake_in = http.header("X-Next-Wake-In").toInt();
-            if (status == 200) http.writeToStream(&body);
+            if (status == 200) {
+                int n = http.writeToStream(&body);
+                Serial.printf("content: read %u bytes (%d) after %lu ms\n", (unsigned)body.len, n, millis() - t0);
+            }
         } else {
             char msg[96];
             snprintf(msg, sizeof(msg), "fetch failed: %s (TLS error %d)", HTTPClient::errorToString(status).c_str(),

@@ -4,14 +4,20 @@
  * frame's content URL (content.cpp), or fall back to a setup access point with
  * a QR code on the panel and a captive-portal page for Wi-Fi configuration.
  *
- * The board runs from USB with no wake wiring for deep sleep, so it stays
- * awake: the main loop serves the local web page, delivers reports and checks
- * the content on schedule.
+ * It runs from a battery and deep-sleeps between content checks (GPIO16 is
+ * wired to RST, so the RTC timer resets the chip to wake it). A timer wake
+ * goes straight to the saved network, checks the content (refreshing the
+ * panel only if it changed), reports one status record with the supply
+ * voltage and sleeps again; boot and Wi-Fi events are reported only after a
+ * real reset. Setup mode stays awake for the setup page but gives up after
+ * SETUP_GIVE_UP_MS unused, so a frame left in setup doesn't drain the battery.
+ *
+ * Press the board's reset button to bring up setup mode when the saved
+ * network is gone for good: timer wakes never replace the content with it.
  */
 #include "app.h"
 #include <Arduino.h>
 #include <ESP8266WiFi.h>
-#include <ESP8266mDNS.h>
 #include <user_interface.h>
 #include "cloud.h"
 #include "epd.h"
@@ -21,16 +27,49 @@ char g_ap_ssid[33];
 char g_ap_pass[17];
 char g_hostname[32];
 
-#define STATUS_PERIOD_MS (15UL * 60 * 1000)
+/* The supply voltage comes from the ADC's internal VCC channel (A0 unused). */
+ADC_MODE(ADC_VCC);
+
 /* In setup mode with saved networks, look for them again this often (a router
  * that boots slower than the frame after a power cut). */
 #define SETUP_RETRY_MS (5UL * 60 * 1000)
+/* Setup mode unused this long: deep-sleep, then try again. */
+#define SETUP_GIVE_UP_MS (30UL * 60 * 1000)
+#define SETUP_SLEEP_S 3600
+/* Timer wake without Wi-Fi: keep the content, try again this much later. */
+#define RETRY_SLEEP_S 900
 
-static bool s_online, s_setup;
+static bool s_online, s_setup, s_woke;
 static char s_ssid[33], s_ip[16];
-static uint32_t s_next_content, s_next_status, s_setup_since;
-static bool s_reported_first_status;
-static int s_last_wait;
+static uint32_t s_setup_since, s_supply_mv;
+
+/* Survives deep sleep and software restarts (RTC user memory). */
+#define RTC_MAGIC 0x50503832u
+static struct {
+    uint32_t magic;
+    uint32_t wakes;            /* timer wakes since the last reset */
+    uint32_t missed;           /* timer wakes that couldn't report */
+    uint32_t setup_restarts;   /* setup-mode retries without a visitor */
+    char missed_why[48];
+} s_rtc;
+
+static void rtc_load(void) {
+    ESP.rtcUserMemoryRead(0, (uint32_t *)&s_rtc, sizeof(s_rtc));
+    if (s_rtc.magic != RTC_MAGIC) { memset(&s_rtc, 0, sizeof(s_rtc)); s_rtc.magic = RTC_MAGIC; }
+    s_rtc.missed_why[sizeof(s_rtc.missed_why) - 1] = 0;
+}
+
+static void rtc_save(void) { ESP.rtcUserMemoryWrite(0, (uint32_t *)&s_rtc, sizeof(s_rtc)); }
+
+static void __attribute__((noreturn)) sleep_for(int secs, const char *why) {
+    Serial.printf("app: deep sleep %d s (%s), awake %lu ms\n", secs, why, millis());
+    rtc_save();
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    delay(10);
+    ESP.deepSleep((uint64_t)secs * 1000000ULL, WAKE_RF_DEFAULT);
+    for (;;) delay(1000);
+}
 
 /* ------------------------------------------------------------- reporting */
 
@@ -52,7 +91,7 @@ void cloud_fill_status(cJSON *d) {
     cJSON_AddNumberToObject(d, "freeHeap", ESP.getFreeHeap());
     cJSON_AddNumberToObject(d, "maxFreeBlock", ESP.getMaxFreeBlockSize());
     cJSON_AddNumberToObject(d, "uptimeS", millis() / 1000);
-    cJSON_AddBoolToObject(d, "vbus", true);   /* USB powered; no battery on this board */
+    cJSON_AddNumberToObject(d, "supplyMv", s_supply_mv);
 }
 
 static void report_boot(void) {
@@ -77,7 +116,7 @@ static void report_boot(void) {
         snprintf(buf, sizeof(buf), "0x%08x", ri->excvaddr);
         cJSON_AddStringToObject(c, "vaddr", buf);
     }
-    cJSON_AddBoolToObject(d, "vbus", true);
+    cJSON_AddNumberToObject(d, "supplyMv", s_supply_mv);
     cJSON *disp = cJSON_AddObjectToObject(d, "display");
     cJSON_AddNumberToObject(disp, "width", EPD_WIDTH);
     cJSON_AddNumberToObject(disp, "height", EPD_HEIGHT);
@@ -161,22 +200,73 @@ static void enter_setup(setup_info_t *info, const scan_entry_t *scan, int n_scan
 
 /* ------------------------------------------------------------ setup/loop */
 
+/* Online: check the content, report, deep-sleep. Doesn't return. */
+static void __attribute__((noreturn)) run_online(uint32_t connect_ms) {
+    s_rtc.setup_restarts = 0;
+    strlcpy(s_ip, WiFi.localIP().toString().c_str(), sizeof(s_ip));
+    Serial.printf("app: online: '%s' %s in %lu ms\n", s_ssid, s_ip, connect_ms);
+    cloud_start();
+    for (uint32_t t0 = millis(); !cloud_clock_valid() && millis() - t0 < 15000;) delay(100);
+    int sleep_s = content_step(s_ssid, s_ip);   /* content, or the Connected screen */
+    cJSON *st = cJSON_CreateObject();
+    cJSON_AddStringToObject(st, "wake", s_woke ? "timer" : reset_reason());
+    cJSON_AddNumberToObject(st, "wakes", s_rtc.wakes);
+    cJSON_AddNumberToObject(st, "connectMs", connect_ms);
+    cJSON_AddNumberToObject(st, "awakeMs", millis());
+    cJSON_AddNumberToObject(st, "sleepS", sleep_s);
+    if (s_rtc.missed) {
+        cJSON_AddNumberToObject(st, "missedWakes", s_rtc.missed);
+        cJSON_AddStringToObject(st, "missedWhy", s_rtc.missed_why);
+    }
+    cloud_status_now(st);
+    if (cloud_pump(30000)) { s_rtc.missed = 0; s_rtc.missed_why[0] = 0; }
+    sleep_for(sleep_s, "next content check");
+}
+
 void app_setup(void) {
     Serial.begin(115200);
-    Serial.printf("\n\nPhotoPainter firmware %s (ESP8266, reset: %s)\n", FW_VERSION, reset_reason());
+    s_woke = ESP.getResetInfoPtr()->reason == REASON_DEEP_SLEEP_AWAKE;
+    s_supply_mv = ESP.getVcc();   /* before Wi-Fi: no radio load */
+    rtc_load();
+    if (s_woke) s_rtc.wakes++;
+    else s_rtc.wakes = 0;
+    Serial.printf("\n\nPhotoPainter firmware %s (ESP8266, reset: %s, supply %lu mV, wake %lu)\n",
+                  FW_VERSION, reset_reason(), s_supply_mv, s_rtc.wakes);
     WiFi.persistent(false);   /* our own store; don't let the SDK write credentials to flash */
     WiFi.mode(WIFI_STA);
     store_begin();
     identity();
     WiFi.hostname(g_hostname);
     cloud_init();
-    report_boot();
+    if (!s_woke) report_boot();
 
     /* heap, not static: freed once online (setup mode keeps them) */
     saved_net_t *saved = (saved_net_t *)calloc(MAX_SAVED, sizeof(saved_net_t));
     scan_entry_t *scan = (scan_entry_t *)calloc(MAX_SCAN, sizeof(scan_entry_t));
     if (!saved || !scan) ESP.restart();
     int n_saved = netstore_load(saved, MAX_SAVED);
+    Serial.printf("app: %d saved network(s)%s%s; heap %u\n", n_saved, n_saved ? ", first " : "", n_saved ? saved[0].ssid : "", ESP.getFreeHeap());
+    uint32_t t_connect = 0;
+    if (s_woke) {
+        /* timer wake: no scan, straight to the saved networks */
+        for (int i = 0; i < n_saved && !s_online; i++) {
+            const char *why;
+            uint32_t t0 = millis();
+            if (wifi_connect(saved[i].ssid, saved[i].pass, 15000, &why)) {
+                s_online = true;
+                t_connect = millis() - t0;
+                strlcpy(s_ssid, saved[i].ssid, sizeof(s_ssid));
+            } else {
+                snprintf(s_rtc.missed_why, sizeof(s_rtc.missed_why), "%.20s: %s", saved[i].ssid, why);
+            }
+        }
+        if (s_online) run_online(t_connect);
+        if (n_saved > 0) {
+            /* don't replace the content with the setup screen over a Wi-Fi blip */
+            s_rtc.missed++;
+            sleep_for(RETRY_SLEEP_S, "Wi-Fi unavailable");
+        }
+    }
     int n_scan = wifi_scan(scan, MAX_SCAN);
     static setup_info_t info;   /* small; setup mode keeps pointing into it */
     memset(&info, 0, sizeof(info));
@@ -191,9 +281,9 @@ void app_setup(void) {
                 uint32_t t0 = millis();
                 if (wifi_connect(saved[i].ssid, saved[i].pass, 20000, &why)) {
                     s_online = true;
+                    t_connect = millis() - t0;
                     strlcpy(s_ssid, saved[i].ssid, sizeof(s_ssid));
                     strlcpy(s_ip, WiFi.localIP().toString().c_str(), sizeof(s_ip));
-                    Serial.printf("app: online: '%s' %s\n", s_ssid, s_ip);
                     report_wifi(millis() - t0);
                 } else if (info.n_failed < MAX_SAVED) {
                     info.failed[info.n_failed] = saved[i].ssid;
@@ -212,21 +302,12 @@ void app_setup(void) {
     }
 
     if (s_online) {
-        WiFi.setAutoReconnect(true);
         char note[100];
         if (netstore_get_str("note", note, sizeof(note)) && note[0]) {
             cloud_log('I', "setup", "%s", note);
             netstore_set_str("note", "");
         }
-        cloud_start();
-        if (MDNS.begin(g_hostname)) MDNS.addService("http", "tcp", 80);
-        portal_set_scan(scan, n_scan);
-        portal_start(false);
-        free(saved);
-        free(scan);
-        s_next_content = millis();
-        s_next_status = millis() + STATUS_PERIOD_MS;
-        return;
+        run_online(t_connect);
     }
 
     scan_entry_t *nearby = (scan_entry_t *)calloc(MAX_SCAN, sizeof(scan_entry_t));
@@ -240,34 +321,23 @@ void app_setup(void) {
 }
 
 void app_loop(void) {
+    /* only setup mode gets here; online runs end in deep sleep */
     portal_loop();
-    if (s_setup) {
-        /* saved networks may come back (router slower to boot than us);
-         * restart to try them, unless someone is using the setup page */
-        saved_net_t one;
-        if (millis() - s_setup_since > SETUP_RETRY_MS && WiFi.softAPgetStationNum() == 0 && netstore_load(&one, 1) > 0) {
-            Serial.println("app: retrying saved networks");
-            ESP.restart();
-        }
-        return;
+    static bool visited;
+    visited |= WiFi.softAPgetStationNum() > 0;
+    if (visited) return;
+    uint32_t idle = millis() - s_setup_since;
+    saved_net_t one;
+    bool have_saved = netstore_load(&one, 1) > 0;
+    if (idle > SETUP_GIVE_UP_MS || (have_saved && idle > SETUP_RETRY_MS && s_rtc.setup_restarts >= 5)) {
+        s_rtc.setup_restarts = 0;
+        sleep_for(SETUP_SLEEP_S, "setup mode unused");
     }
-    MDNS.update();
-    if (WiFi.status() != WL_CONNECTED) return;   /* auto-reconnect is on */
-    uint32_t now = millis();
-    if (cloud_clock_valid() && (int32_t)(now - s_next_content) >= 0) {
-        s_last_wait = content_step(s_ssid, s_ip);
-        s_next_content = millis() + s_last_wait * 1000UL;
-        if (!s_reported_first_status) {
-            s_reported_first_status = true;
-            cJSON *st = cJSON_CreateObject();
-            cJSON_AddStringToObject(st, "wake", reset_reason());
-            cJSON_AddNumberToObject(st, "awakeMs", millis());
-            cloud_status_now(st);
-        }
+    if (have_saved && idle > SETUP_RETRY_MS) {
+        /* saved networks may come back (router slower to boot than us) */
+        Serial.println("app: retrying saved networks");
+        s_rtc.setup_restarts++;
+        rtc_save();
+        ESP.restart();
     }
-    if ((int32_t)(now - s_next_status) >= 0) {
-        s_next_status = now + STATUS_PERIOD_MS;
-        cloud_status_now(NULL);
-    }
-    cloud_pump(5000);
 }

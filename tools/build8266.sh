@@ -7,7 +7,7 @@
 set -euo pipefail
 : "${ESP8266_ARDUINO:?run inside: nix develop .#esp8266}"
 if [ "${1:-}" = backup ]; then
-  exec esptool --chip esp8266 --port "${2:?port}" --baud 460800 read-flash 0 ALL "${3:?output file}"
+  exec esptool --chip esp8266 --port "${2:?port}" --baud 115200 read-flash 0 ALL "${3:?output file}"
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 sketch=$root/firmware8266
@@ -18,7 +18,7 @@ export ARDUINO_DIRECTORIES_USER=$work/user ARDUINO_DIRECTORIES_DATA=$work/data A
 core=$ESP8266_ARDUINO/hardware/esp8266com/esp8266
 python3 "$root/tools/gen8266.py"
 # 4 MB flash: 1 MB app slot, 2 MB LittleFS (settings, identity, the frame); 160 MHz
-fqbn=esp8266com:esp8266:generic:xtal=160,eesz=4M2M,mmu=3232,ssl=all,FlashMode=dio,ResetMethod=nodemcu,dbg=Serial,lvl=None____
+fqbn=esp8266com:esp8266:generic:xtal=160,eesz=4M2M,mmu=4816H,ssl=all,FlashMode=dio,ResetMethod=nodemcu,dbg=Disabled,lvl=None____
 arduino-cli compile --fqbn "$fqbn" --warnings default \
   --build-property "runtime.tools.xtensa-lx106-elf-gcc.path=$core/tools/xtensa-lx106-elf" \
   --build-property "runtime.tools.python3.path=$(dirname "$(command -v python3)")" \
@@ -26,5 +26,5 @@ arduino-cli compile --fqbn "$fqbn" --warnings default \
 case "${1:-}" in
   flash)
     # the app image only: the filesystem (settings, identity) is kept
-    esptool --chip esp8266 --port "${2:?port}" --baud 460800 write-flash 0x0 "$sketch/build/firmware8266.ino.bin" ;;
+    esptool --chip esp8266 --port "${2:?port}" --baud 115200 write-flash 0x0 "$sketch/build/firmware8266.ino.bin" ;;
 esac

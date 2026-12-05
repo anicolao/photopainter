@@ -36,9 +36,22 @@ Restore it with `esptool --chip esp8266 -p PORT write-flash 0 backup.bin`.
 - **TLS.** Certificates are checked against a few embedded roots (Google
   Trust Services R1/R4 for Firebase and Cloud Functions, ISRG X1/X2 for Let's
   Encrypt), taken from the nixpkgs CA bundle by `tools/gen8266.py`.
-- **Power.** The board runs from USB and has no wake wiring for deep sleep,
-  so it stays awake: it checks the content every 5 minutes (or sooner if the
-  server's `X-Next-Wake-In` says so) and reports status every 15.
+- **Power.** It runs from a battery and deep-sleeps between checks (GPIO16
+  is wired to RST on this board, so the RTC timer wakes it). A timer wake goes
+  straight to the saved network, checks the content (304 if unchanged),
+  reports one status record and sleeps again: about 18 s awake, every 5
+  minutes or sooner if the server's `X-Next-Wake-In` says so. If Wi-Fi is
+  down on a timer wake the panel keeps its content and the frame retries in
+  15 minutes; press the reset button to get the setup screen. Setup mode left
+  unused for 30 minutes sleeps for an hour.
+- **Battery.** There's no gauge: status records carry `supplyMv`, the chip's
+  own supply rail read through the ADC's VCC channel before the radio starts
+  (the old Waveshare-loader firmware reported the same reading). It sits near
+  3.0 V while the regulator keeps up and falls only when the battery is
+  nearly flat, so it is a late "charge me" signal, not a percentage.
+- **Memory.** TLS needs ~25 KB of contiguous-ish DRAM; long-lived data (trust
+  anchors, tokens, queued reports, image uploads) lives in the second heap in
+  IRAM (`mmu=4816H`), and BearSSL's 6 KB stack is allocated once at boot.
 - **Panel controller.** Waveshare's original 4.2" (B) uses a UC8176, the V2 an
   SSD1683; the driver detects which from the BUSY line's idle level after
   reset and reports it in each `displayRefreshed` event (`controller`).

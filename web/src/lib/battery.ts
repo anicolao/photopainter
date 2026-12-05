@@ -47,12 +47,13 @@ export function readings(telemetry: readonly TelemetryEvent[]): Reading[] {
 	for (const t of telemetry) {
 		if (t.type !== 'status') continue;
 		const d: StatusData = t.data;
-		if (d.batteryPercent === undefined && d.batteryMv === undefined) continue;
+		if (d.batteryPercent === undefined && d.batteryMv === undefined && d.supplyMv === undefined) continue;
+		const mv = d.batteryMv ?? d.supplyMv;
 		out.push({
 			at: t.receivedAt,
 			percent: d.batteryPercent,
 			// the gauge occasionally returns nonsense (e.g. 7.6 V); drop impossible values
-			mv: d.batteryMv !== undefined && d.batteryMv > 2500 && d.batteryMv < 4500 ? d.batteryMv : undefined,
+			mv: mv !== undefined && mv > 2500 && mv < 4500 ? mv : undefined,
 			usb: d.vbus === true,
 			charging: d.charging === true,
 			awakeMs: d.awakeMs,

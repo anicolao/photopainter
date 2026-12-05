@@ -113,7 +113,7 @@ export function project(events: readonly DomainEvent[], telemetry: readonly Tele
 }
 
 function noteBattery(f: FrameState, at: number, d: StatusData) {
-	if (d.batteryMv === undefined && d.batteryPercent === undefined) return;
+	if (d.batteryMv === undefined && d.batteryPercent === undefined && d.supplyMv === undefined) return;
 	if (!f.lastBattery || at >= f.lastBattery.at) f.lastBattery = { at, data: d };
 }
 
@@ -136,8 +136,9 @@ function applyUser(f: FrameState, e: DomainEvent) {
  * from firmware before 0.3.0 carry none; picking the newest observation
  * regardless made the battery vanish after every reboot.)
  */
-export function battery(f: FrameState): { percent?: number; mv?: number; charging?: boolean; vbus?: boolean; at: number } | undefined {
+export function battery(f: FrameState): { percent?: number; mv?: number; supplyOnly?: boolean; charging?: boolean; vbus?: boolean; at: number } | undefined {
 	const b = f.lastBattery;
 	if (!b) return undefined;
-	return { percent: b.data.batteryPercent, mv: b.data.batteryMv, charging: b.data.charging, vbus: b.data.vbus, at: b.at };
+	const supplyOnly = b.data.batteryMv === undefined && b.data.batteryPercent === undefined;
+	return { percent: b.data.batteryPercent, mv: b.data.batteryMv ?? b.data.supplyMv, supplyOnly, charging: b.data.charging, vbus: b.data.vbus, at: b.at };
 }

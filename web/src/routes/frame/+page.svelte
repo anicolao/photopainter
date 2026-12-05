@@ -150,10 +150,10 @@
 		<section class="card">
 			<h2>Status</h2>
 			<dl>
-				<dt>Firmware</dt><dd>{f.lastBoot?.data.fw ?? '—'} {f.lastBoot?.data.idf ? `(IDF ${f.lastBoot.data.idf})` : ''}</dd>
+				<dt>Firmware</dt><dd>{f.lastBoot?.data.fw ?? '—'} {f.lastBoot?.data.idf ? `(${f.lastBoot.data.idf.startsWith('esp8266') ? '' : 'IDF '}${f.lastBoot.data.idf})` : ''}</dd>
 				<dt>Last boot</dt><dd>{f.lastBoot ? `${fmt(f.lastBoot.at)} — ${f.lastBoot.data.resetReason ?? ''}` : '—'}</dd>
 				<dt>Battery</dt>
-				<dd>{#if bat}{bat.percent ?? '?'}% · {bat.mv ? `${(bat.mv / 1000).toFixed(2)} V` : '?'} · {bat.vbus ? (bat.charging ? 'USB, charging' : 'USB') : 'on battery'} <span class="mut">({ago(bat.at, live.now)})</span>{:else}—{/if}</dd>
+				<dd>{#if bat?.supplyOnly}supply {bat.mv ? `${(bat.mv / 1000).toFixed(2)} V` : '?'} <span class="mut">(chip's 3.3 V rail; drops only when the battery is nearly flat · {ago(bat.at, live.now)})</span>{:else if bat}{bat.percent ?? '?'}% · {bat.mv ? `${(bat.mv / 1000).toFixed(2)} V` : '?'} · {bat.vbus ? (bat.charging ? 'USB, charging' : 'USB') : 'on battery'} <span class="mut">({ago(bat.at, live.now)})</span>{:else}—{/if}</dd>
 				<dt>Wi-Fi</dt><dd>{f.wifi ? `${f.wifi.data.ssid}, ${f.wifi.data.ip}, ${f.wifi.data.rssi} dBm` : '—'}</dd>
 				<dt>Display</dt><dd>{f.lastRefresh ? `${f.lastRefresh.data.screen} (${f.lastRefresh.data.ok ? 'ok' : 'failed'}) ${ago(f.lastRefresh.at, live.now)}` : '—'}</dd>
 				<dt>Sleep cycle</dt>

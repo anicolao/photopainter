@@ -8,6 +8,8 @@
 #include <stdarg.h>
 #include "store.h"
 #include "certs.h"
+#include <umm_malloc/umm_heap_select.h>
+#include <StackThunk.h>
 
 /* Public Firebase web configuration (no secrets; access is enforced by rules). */
 #define PROJECT_ID "photopainter-anicolao"
@@ -53,8 +55,32 @@ static void rand_hex(char *out, int bytes) {
 const char *cloud_frame_id(void) { return s_uid; }
 int cloud_queued(void) { return s_count; }
 
+/*
+ * TLS needs ~17 KB contiguous plus ~8 KB of context from the main (DRAM)
+ * heap, which is all there is. Long-lived data (trust anchors, tokens,
+ * queued reports) goes to the second heap in IRAM instead (mmu=4816H): byte
+ * access there is slow (trapped), which is fine for data touched once per
+ * request. free() finds the right heap by address.
+ */
+static char *istrdup(const char *s) {
+    if (!s) return NULL;
+    HeapSelectIram iram;
+    size_t n = strlen(s) + 1;
+    char *p = (char *)malloc(n);
+    if (p) memcpy(p, s, n);
+    return p;
+}
+
+/* Move a malloc'd string to the IRAM heap (keeps it if that's full). */
+static char *to_iram(char *s) {
+    char *i = istrdup(s);
+    if (!i) return s;
+    free(s);
+    return i;
+}
+
 BearSSL::X509List *cloud_trust_anchors(void) {
-    if (!s_anchors) s_anchors = new BearSSL::X509List(TRUST_ANCHORS);
+    if (!s_anchors) { HeapSelectIram iram; s_anchors = new BearSSL::X509List(TRUST_ANCHORS); }
     return s_anchors;
 }
 
@@ -79,7 +105,9 @@ static void enqueue_item(bool telemetry, const char *type, cJSON *data, char *im
     it->telemetry = telemetry;
     strlcpy(it->type, type, sizeof(it->type));
     it->uptime_ms = now_ms();
-    it->data = json;
+    it->data = istrdup(json);
+    free(json);
+    if (!it->data) { s_count--; free(image_id); free(image_b64); s_dropped++; return; }
     it->image_id = image_id;
     it->image_b64 = image_b64;
 }
@@ -89,9 +117,10 @@ void cloud_telemetry(const char *type, cJSON *data) { enqueue_item(true, type, d
 
 void cloud_event_with_image(const char *type, cJSON *data, const char *image_id, const uint8_t *png, size_t len) {
     String b64 = base64::encode(png, len, false);
-    char *copy = b64.length() ? strdup(b64.c_str()) : NULL;
+    char *copy = b64.length() ? istrdup(b64.c_str()) : NULL;
+    b64 = String();
     if (!copy) { cloud_event(type, data); return; }
-    enqueue_item(false, type, data, strdup(image_id), copy);
+    enqueue_item(false, type, data, istrdup(image_id), copy);
 }
 
 void cloud_log(char level, const char *tag, const char *fmt, ...) {
@@ -127,6 +156,7 @@ void cloud_status_now(cJSON *extra) {
 /* POST over TLS; returns HTTP status or a negative HTTPClient error. */
 static int post(const char *url, const char *ctype, const char *bearer, const char *body, String &resp) {
     resp = "";
+    Serial.printf("cloud: POST %.60s (heap %u, largest block %u)\n", url, ESP.getFreeHeap(), ESP.getMaxFreeBlockSize());
     BearSSL::WiFiClientSecure tls;
     tls.setTrustAnchors(cloud_trust_anchors());
     HTTPClient http;
@@ -134,9 +164,11 @@ static int post(const char *url, const char *ctype, const char *bearer, const ch
     if (!http.begin(tls, url)) return -1;
     http.addHeader("Content-Type", ctype);
     if (bearer) http.addHeader("Authorization", String("Bearer ") + bearer);
+    uint32_t t0 = millis();
     int st = http.POST((const uint8_t *)body, strlen(body));
     if (st > 0) resp = http.getString();
-    else Serial.printf("cloud: POST %.40s failed: %s (TLS error %d)\n", url, HTTPClient::errorToString(st).c_str(),
+    Serial.printf("cloud:   HTTP %d, %u bytes in %lu ms\n", st, resp.length(), millis() - t0);
+    if (st <= 0) Serial.printf("cloud: POST %.40s failed: %s (TLS error %d)\n", url, HTTPClient::errorToString(st).c_str(),
                        tls.getLastSSLError());
     http.end();
     return st;
@@ -146,10 +178,10 @@ static int post(const char *url, const char *ctype, const char *bearer, const ch
 
 static void set_tokens(const char *id_token, const char *refresh, const char *uid, const char *expires_in) {
     free(s_id_token);
-    s_id_token = strdup(id_token);
+    s_id_token = istrdup(id_token);
     if (refresh && (!s_refresh || strcmp(refresh, s_refresh) != 0)) {
         free(s_refresh);
-        s_refresh = strdup(refresh);
+        s_refresh = istrdup(refresh);
         netstore_set_str("uid", uid);
         netstore_set_str("refresh", refresh);
     }
@@ -287,7 +319,8 @@ static char *commit_body(const item_t *it) {
     cJSON_AddItemToArray(writes, w);
     char *out = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
-    return out;
+    /* with an image it's ~4 KB: keep it out of the heap TLS needs */
+    return it->image_b64 ? to_iram(out) : out;
 }
 
 typedef enum { SEND_OK, SEND_RETRY, SEND_DROP, SEND_REAUTH } send_result_t;
@@ -399,9 +432,13 @@ int cloud_content_url(char *out, size_t cap) {
 void cloud_init(void) {
     netstore_get_str("uid", s_uid, sizeof(s_uid));
     char *refresh = (char *)malloc(1024);
-    if (refresh && netstore_get_str("refresh", refresh, 1024) && refresh[0]) s_refresh = strdup(refresh);
+    if (refresh && netstore_get_str("refresh", refresh, 1024) && refresh[0]) s_refresh = istrdup(refresh);
     free(refresh);
     rand_hex(s_boot_id, 16);
+    /* BearSSL's 6 KB stack: allocate it once, early, instead of per
+     * connection, so it doesn't split the heap's largest block */
+    stack_thunk_add_ref();
+    cloud_trust_anchors();
 }
 
 void cloud_start(void) {

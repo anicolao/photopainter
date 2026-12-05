@@ -31,6 +31,8 @@ export interface BootData {
 	resetReason?: string;
 	batteryMv?: number;
 	batteryPercent?: number;
+	/** ESP8266 frames: the chip's own supply rail (no battery gauge). */
+	supplyMv?: number;
 	vbus?: boolean;
 	charging?: boolean;
 	display?: { width: number; height: number; palette: string };
@@ -81,6 +83,8 @@ export interface ContentFailedData {
 export interface StatusData {
 	batteryMv?: number;
 	batteryPercent?: number;
+	/** ESP8266 frames: the chip's own supply rail (no battery gauge). */
+	supplyMv?: number;
 	vbus?: boolean;
 	charging?: boolean;
 	rssi?: number;
