@@ -44,11 +44,14 @@ describe('events', () => {
 		await assertSucceeds(setDoc(doc(db('admin'), 'events/u1'), userEvent('admin', 'frameA', 'renamed', { name: 'Kitchen' })));
 		await assertSucceeds(setDoc(doc(db('admin'), 'events/u2'), userEvent('admin', 'frameA', 'contentUrlSet', { url: 'https://example.com/a.png' })));
 		await assertSucceeds(setDoc(doc(db('admin'), 'events/u3'), userEvent('admin', 'frameA', 'contentUrlSet', { url: '' })));
+		await assertSucceeds(setDoc(doc(db('admin'), 'events/u4'), userEvent('admin', 'frameA', 'removed', {})));
+		await assertSucceeds(setDoc(doc(db('admin'), 'events/u5'), userEvent('admin', 'frameA', 'restored', {})));
 	});
 	it('validates user input', async () => {
 		await assertFails(setDoc(doc(db('admin'), 'events/u1'), userEvent('admin', 'frameA', 'renamed', { name: '' })));
 		await assertFails(setDoc(doc(db('admin'), 'events/u2'), userEvent('admin', 'frameA', 'contentUrlSet', { url: 'javascript:alert(1)' })));
 		await assertFails(setDoc(doc(db('admin'), 'events/u3'), userEvent('admin', 'frameA', 'boot', { deviceId: 'x', fw: 'y' })));
+		await assertFails(setDoc(doc(db('admin'), 'events/u5'), userEvent('admin', 'frameA', 'removed', { why: 'x' })));
 		await assertFails(setDoc(doc(db('admin'), 'events/u4'), { ...userEvent('admin', 'frameA', 'renamed', { name: 'x' }), actor: 'someoneElse' }));
 	});
 	it('is append-only', async () => {

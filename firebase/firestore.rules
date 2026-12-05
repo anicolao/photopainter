@@ -53,7 +53,9 @@ service cloud.firestore {
           || (d.type == 'contentUrlSet'
                 && d.data.keys().hasOnly(['url'])
                 && str(d.data.url, 0, 2048)
-                && (d.data.url == '' || d.data.url.matches('https?://.+')));
+                && (d.data.url == '' || d.data.url.matches('https?://.+')))
+          // hide a frame from the list (until it reports again) / show it again
+          || (d.type in ['removed', 'restored'] && d.data.keys().size() == 0);
     }
 
     function validFrameEvent(d) {

@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { live } from '#lib/live.svelte.ts';
 	import { ago, health } from '#lib/health.ts';
-	import { battery, displayed } from '#lib/projection.ts';
+	import { battery, displayed, isRemoved } from '#lib/projection.ts';
 	import Displayed from '#lib/Displayed.svelte';
 	import BatteryChart from '#lib/BatteryChart.svelte';
 	import { drain, readings } from '#lib/battery.ts';
@@ -41,6 +41,18 @@
 			url = f.contentUrl;
 		}
 	});
+
+	async function setRemoved(remove: boolean) {
+		if (remove && !confirm(`Remove "${f?.name}" from the list? It comes back by itself if the frame reports again.`)) return;
+		busy = remove ? 'removed' : 'restored';
+		msg = '';
+		try {
+			await appendUserEvent(id, remove ? 'removed' : 'restored', {});
+		} catch (e) {
+			msg = (e as Error).message;
+		}
+		busy = '';
+	}
 
 	async function save(kind: 'renamed' | 'contentUrlSet') {
 		busy = kind;
@@ -96,6 +108,7 @@
 	<div class="head">
 		<h1>{f.name}</h1>
 		<span class="pill {h}">{h}</span>
+		{#if isRemoved(f)}<span class="pill removed">removed</span>{/if}
 	</div>
 	<p class="mut">
 		Last seen {ago(f.lastSeen, live.now)} · {f.boots} boot{f.boots === 1 ? '' : 's'} · device {f.deviceId} · ID <code>{f.frameId}</code>
@@ -134,6 +147,14 @@
 			</div>
 			{#if !validUrl}<p class="bad">Must start with http:// or https://</p>{/if}
 			{#if msg}<p class="bad">{msg}</p>{/if}
+			<div class="row remove">
+				{#if isRemoved(f)}
+					<span class="mut small">Hidden from the frame list since {fmt(f.removedAt ?? 0)}.</span>
+					<button disabled={busy !== ''} onclick={() => setRemoved(false)}>Restore to list</button>
+				{:else}
+					<button class="danger" disabled={busy !== ''} onclick={() => setRemoved(true)}>Remove from list</button>
+				{/if}
+			</div>
 			<p class="mut small">
 				{#if f.lastBoot?.data.display?.palette === 'bwr'}
 					A PNG of exactly {f.lastBoot.data.display.width}×{f.lastBoot.data.display.height} in black, white and red, 1 or 2 bits per pixel and
@@ -241,6 +262,9 @@
 	code { font-size: 12px; }
 	.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; margin-bottom: 14px; }
 	section.card { margin-bottom: 14px; }
+	.remove { margin-top: 14px; align-items: center; justify-content: space-between; }
+	.danger { color: var(--bad); }
+	.pill.removed { background: #ddd; color: #444; }
 	label { display: block; font-size: 13px; color: var(--mut); margin: 10px 0 4px; }
 	.row { display: flex; gap: 8px; }
 	.row input { flex: 1; min-width: 0; }

@@ -119,7 +119,8 @@ export type FrameEvent =
 
 export type UserEvent =
 	| (Base & { source: 'user'; type: 'renamed'; data: { name: string } })
-	| (Base & { source: 'user'; type: 'contentUrlSet'; data: { url: string } });
+	| (Base & { source: 'user'; type: 'contentUrlSet'; data: { url: string } })
+	| (Base & { source: 'user'; type: 'removed' | 'restored'; data: Record<string, never> });
 
 export type DomainEvent = FrameEvent | UserEvent;
 
@@ -170,6 +171,7 @@ export function parseDomainEvent(id: string, d: Raw): DomainEvent | null {
 			return { ...b, source: 'user', type: 'renamed', data: { name: data.name } };
 		if (d.type === 'contentUrlSet' && isStr(data.url))
 			return { ...b, source: 'user', type: 'contentUrlSet', data: { url: data.url } };
+		if (d.type === 'removed' || d.type === 'restored') return { ...b, source: 'user', type: d.type, data: {} };
 		return null;
 	}
 	const b = frameBase(id, d);
