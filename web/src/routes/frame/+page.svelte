@@ -135,9 +135,15 @@
 			{#if !validUrl}<p class="bad">Must start with http:// or https://</p>{/if}
 			{#if msg}<p class="bad">{msg}</p>{/if}
 			<p class="mut small">
-				A PNG of exactly 800×480 using the panel's colours (an indexed image, e.g. the
-				<a href="https://anicolao.github.io/hm/">hm chart</a>). The frame picks up a change at its next wake
-				(at most 5 minutes), or sooner if the server's <code>X-Next-Wake-In</code> says so.
+				{#if f.lastBoot?.data.display?.palette === 'bwr'}
+					A PNG of exactly {f.lastBoot.data.display.width}×{f.lastBoot.data.display.height} in black, white and red, 1 or 2 bits per pixel and
+					compressed with a small zlib window (this frame has little RAM): the
+					<a href="https://anicolao.github.io/hm/">hm chart</a> with <code>target=bwr42</code>.
+				{:else}
+					A PNG of exactly {f.lastBoot?.data.display?.width ?? 800}×{f.lastBoot?.data.display?.height ?? 480} using the panel's colours (an indexed
+					image, e.g. the <a href="https://anicolao.github.io/hm/">hm chart</a>).
+				{/if}
+				The frame picks up a change within 5 minutes, or sooner if the server's <code>X-Next-Wake-In</code> says so.
 			</p>
 		</section>
 
@@ -157,6 +163,7 @@
 		</section>
 	</div>
 
+	{#if power.length}
 	<section class="card">
 		<h2>Battery &amp; power</h2>
 		<BatteryChart readings={power} />
@@ -185,6 +192,7 @@
 			<p class="mut small">On USB power: unplug the frame to measure drain.</p>
 		{/if}
 	</section>
+	{/if}
 
 	<section class="card">
 		<h2>Event history</h2>

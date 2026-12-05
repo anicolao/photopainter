@@ -1,6 +1,11 @@
 #pragma once
 #include <stdint.h>
 
+/* where generated font tables live (the ESP8266 build puts them in flash) */
+#ifndef FONT_DATA
+#define FONT_DATA
+#endif
+
 typedef struct {
     uint32_t offset;   /* into bitmap */
     uint8_t  width;    /* bitmap width in pixels (rows are (width+7)/8 bytes) */
