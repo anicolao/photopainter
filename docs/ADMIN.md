@@ -13,13 +13,13 @@ records something that cannot be recomputed later:
 
 | Source | Type | Facts |
 | --- | --- | --- |
-| frame | `boot` | cold boots only: firmware/IDF version, reset reason, battery mV/%, USB power, charging, display geometry, short device ID, AXP2101 power on/off latches, and a crash summary (task, PC, backtrace) if the previous run panicked |
+| frame | `boot` | cold boots only: firmware/IDF version, reset reason, battery mV/%, USB power, charging, display geometry, short device ID, AXP2101 power on/off latches, whether the PMIC kept power through the restart (`pmicKept`, from a marker in its scratch registers) and what the frame was doing then (`pmicPrev`: awake/asleep), and a crash summary (task, PC, backtrace) if the previous run panicked |
 | frame | `wifiConnected` | cold boots only: SSID, RSSI, channel, IP, time to connect |
 | frame | `displayRefreshed` | which screen, success, duration; for `content`: URL, image ID (`images/<id>`, the PNG if ≤ 64 KB), size, fetch time, server's suggested wake, battery icon colour drawn over it |
 | frame | `contentFailed` / `contentRecovered` | a content problem (URL, HTTP status, message), reported once; and its end |
 | user | `renamed` | new name |
 | user | `contentUrlSet` | URL (empty clears it) |
-| frame (telemetry) | `status` | once per wake (and every 15 min while awake): battery, USB, charging, RSSI, free heap, dropped log count; wake kind, wakes since cold boot, connect time, time awake, upcoming sleep |
+| frame (telemetry) | `status` | once per wake (and every 15 min while awake): battery, USB, charging, RSSI, free heap, dropped log count; wake kind, wakes since cold boot, connect time, time awake, upcoming sleep; wakes since the last report that couldn't get online (`missedWakes`, `missedWhy`) |
 | frame (telemetry) | `log` | ESP_LOGW/ESP_LOGE lines (rate-limited to 20/min) and notable info lines |
 
 Two collections, same document shape:

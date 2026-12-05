@@ -64,7 +64,7 @@
 	function describeKnown(e: DomainEvent): string | undefined {
 		switch (e.type) {
 			case 'boot':
-				return `Booted firmware ${e.data.fw}${e.data.resetReason ? ` (reset: ${e.data.resetReason})` : ''}${e.data.batteryPercent !== undefined ? `, battery ${e.data.batteryPercent}%` : ''}${e.data.crash ? ` — previous run crashed in task ${e.data.crash.task} at ${e.data.crash.pc} (backtrace ${e.data.crash.backtrace}; firmware ELF ${e.data.crash.elf ?? '?'})` : ''}`;
+				return `Booted firmware ${e.data.fw}${e.data.resetReason ? ` (reset: ${e.data.resetReason})` : ''}${e.data.batteryPercent !== undefined ? `, battery ${e.data.batteryPercent}%` : ''}${e.data.pmicKept === false ? ' — power chip had lost power (battery cut off)' : e.data.pmicKept ? ` — power chip kept power; frame was ${e.data.pmicPrev ?? 'unknown'}` : ''}${e.data.crash ? ` — previous run crashed in task ${e.data.crash.task} at ${e.data.crash.pc} (backtrace ${e.data.crash.backtrace}; firmware ELF ${e.data.crash.elf ?? '?'})` : ''}`;
 			case 'wifiConnected':
 				return `Joined ${e.data.ssid} as ${e.data.ip}, ${e.data.rssi} dBm${e.data.connectMs ? `, in ${(e.data.connectMs / 1000).toFixed(1)} s` : ''}`;
 			case 'displayRefreshed':
@@ -151,7 +151,7 @@
 				<dt>Wi-Fi</dt><dd>{f.wifi ? `${f.wifi.data.ssid}, ${f.wifi.data.ip}, ${f.wifi.data.rssi} dBm` : '—'}</dd>
 				<dt>Display</dt><dd>{f.lastRefresh ? `${f.lastRefresh.data.screen} (${f.lastRefresh.data.ok ? 'ok' : 'failed'}) ${ago(f.lastRefresh.at, live.now)}` : '—'}</dd>
 				<dt>Sleep cycle</dt>
-				<dd>{#if f.lastStatus?.data.sleepS}{f.lastStatus.data.wake === 'timer' ? `timer wake #${f.lastStatus.data.wakes}` : `cold boot (${f.lastStatus.data.wake})`}: awake {((f.lastStatus.data.awakeMs ?? 0) / 1000).toFixed(0)} s, then sleeping {Math.round(f.lastStatus.data.sleepS / 60)} min — next report due {new Date(f.lastStatus.at + f.lastStatus.data.sleepS * 1000).toLocaleTimeString()}{:else}always on{/if}</dd>
+				<dd>{#if f.lastStatus?.data.sleepS}{f.lastStatus.data.wake === 'timer' ? `timer wake #${f.lastStatus.data.wakes}` : `cold boot (${f.lastStatus.data.wake})`}: awake {((f.lastStatus.data.awakeMs ?? 0) / 1000).toFixed(0)} s, then sleeping {Math.round(f.lastStatus.data.sleepS / 60)} min — next report due {new Date(f.lastStatus.at + f.lastStatus.data.sleepS * 1000).toLocaleTimeString()}{:else}always on{/if}{#if f.lastStatus?.data.missedWakes} <span class="miss">— {f.lastStatus.data.missedWakes} wake{f.lastStatus.data.missedWakes > 1 ? 's' : ''} before this couldn't get online ({f.lastStatus.data.missedWhy})</span>{/if}</dd>
 				<dt>Heap free</dt><dd>{f.lastStatus?.data.freeHeap ? `${Math.round(f.lastStatus.data.freeHeap / 1024)} KiB` : '—'}</dd>
 			</dl>
 		</section>
@@ -237,6 +237,7 @@
 	.row { display: flex; gap: 8px; }
 	.row input { flex: 1; min-width: 0; }
 	.bad { color: var(--bad); font-size: 13px; }
+	.miss { color: var(--bad); }
 	.small { font-size: 13px; }
 	dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 14px; }
 	dt { color: var(--mut); }

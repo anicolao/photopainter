@@ -17,6 +17,8 @@ export interface Reading {
 	awakeMs?: number;
 	wake?: string;
 	sleepS?: number;
+	/** wakes before this one that couldn't report */
+	missed?: number;
 }
 
 export interface Drain {
@@ -24,7 +26,7 @@ export interface Drain {
 	from: number;
 	to: number;
 	readings: number;
-	/** timer wakes in the run */
+	/** timer wakes in the run, including ones that couldn't report */
 	wakes: number;
 	/** fitted slopes (negative = draining); undefined without enough spread */
 	percentPerHour?: number;
@@ -55,7 +57,8 @@ export function readings(telemetry: readonly TelemetryEvent[]): Reading[] {
 			charging: d.charging === true,
 			awakeMs: d.awakeMs,
 			wake: d.wake,
-			sleepS: d.sleepS
+			sleepS: d.sleepS,
+			missed: d.missedWakes
 		});
 	}
 	return out.sort((a, b) => a.at - b.at);
@@ -87,13 +90,15 @@ export function drain(rs: readonly Reading[]): Drain | undefined {
 	const pct = run.filter((r) => r.percent !== undefined).map((r): [number, number] => [(r.at - from) / HOUR, r.percent!]);
 	const mv = run.filter((r) => r.mv !== undefined).map((r): [number, number] => [(r.at - from) / HOUR, r.mv!]);
 	const timer = run.filter((r) => r.wake === 'timer');
-	const d: Drain = { from, to, readings: run.length, wakes: timer.length };
+	// wakes that couldn't get online are reported by the next one that did
+	const missed = run.slice(1).reduce((s, r) => s + (r.missed ?? 0), 0);
+	const d: Drain = { from, to, readings: run.length, wakes: timer.length + missed };
 	// need at least half an hour of data before a slope means anything
 	if (to - from >= HOUR / 2) {
 		d.percentPerHour = slope(pct);
 		d.mvPerHour = slope(mv);
 	}
-	if (run.length >= 2) d.meanCycleS = (to - from) / 1000 / (run.length - 1);
+	if (run.length >= 2) d.meanCycleS = (to - from) / 1000 / (run.length - 1 + missed);
 	const awake = timer.filter((r) => r.awakeMs !== undefined);
 	if (awake.length) d.meanAwakeS = awake.reduce((s, r) => s + r.awakeMs!, 0) / awake.length / 1000;
 	if (d.percentPerHour !== undefined && d.meanCycleS !== undefined) d.percentPerWake = (d.percentPerHour * d.meanCycleS) / 3600;

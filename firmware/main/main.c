@@ -112,6 +112,12 @@ static void report_boot(void) {
     /* raw AXP2101 latches: why the PMIC last cut and restored power */
     if (pmic_power_on_reason() >= 0) cJSON_AddNumberToObject(d, "pmicOn", pmic_power_on_reason());
     if (pmic_power_off_reason() >= 0) cJSON_AddNumberToObject(d, "pmicOff", pmic_power_off_reason());
+    /* did the PMIC keep power through whatever restarted us, and what was the
+     * ESP doing then? Tells a battery/PMIC power loss from an ESP-only reset. */
+    if (pmic_kept_power() >= 0) cJSON_AddBoolToObject(d, "pmicKept", pmic_kept_power());
+    if (pmic_prev_state() >= 0)
+        cJSON_AddStringToObject(d, "pmicPrev", pmic_prev_state() == PMIC_STATE_ASLEEP ? "asleep"
+                                             : pmic_prev_state() == PMIC_STATE_AWAKE ? "awake" : "unknown");
     cJSON *disp = cJSON_AddObjectToObject(d, "display");
     cJSON_AddNumberToObject(disp, "width", 800);
     cJSON_AddNumberToObject(disp, "height", 480);
@@ -138,11 +144,15 @@ static void report_wifi(const char *ssid, const char *ip, int64_t connect_us) {
 #define RETRY_SLEEP_S (5 * 60)
 
 static RTC_DATA_ATTR uint32_t s_wakes;   /* timer wakes since the last cold boot */
+/* timer wakes that couldn't get online since the last delivered status, and why */
+static RTC_DATA_ATTR uint32_t s_missed;
+static RTC_DATA_ATTR char s_missed_why[64];
 
 static void sleep_for(int seconds, const char *why) {
     ESP_LOGI(TAG, "sleeping %d s (%s), awake %lld ms", seconds, why, esp_timer_get_time() / 1000);
     if (!cloud_flush(20000)) ESP_LOGW(TAG, "sleeping with undelivered reports");
     esp_wifi_stop();
+    pmic_set_state(PMIC_STATE_ASLEEP);
     esp_deep_sleep((uint64_t)seconds * 1000000ULL);
 }
 
@@ -156,13 +166,15 @@ void app_main(void) {
     ESP_LOGI(TAG, "PhotoPainter firmware %s", FW_VERSION);
     nvs_init();
     cloud_init();  /* queue events/log lines from here on; delivered once online */
-    pmic_init();   /* panel power rails must be on before any refresh */
-    wifi_mgr_init();
     /* A timer wake from deep sleep is routine: it reports one status record
      * (telemetry), not boot/Wi-Fi events, so the event log stays small. */
     bool woke = esp_reset_reason() == ESP_RST_DEEPSLEEP;
+    /* panel power rails must be on before any refresh; the PMIC keeps its
+     * settings through deep sleep, so only a cold boot writes them */
+    pmic_init(!woke);
+    wifi_mgr_init();
     if (woke) s_wakes++;
-    else { s_wakes = 0; report_boot(); }
+    else { s_wakes = 0; s_missed = 0; s_missed_why[0] = 0; report_boot(); }
 
     static saved_net_t saved[MAX_SAVED];
     static scan_entry_t scan[MAX_SCAN];
@@ -211,7 +223,12 @@ void app_main(void) {
                     cJSON_AddNumberToObject(st, "connectMs", (double)(connect_us / 1000));
                     cJSON_AddNumberToObject(st, "awakeMs", (double)(esp_timer_get_time() / 1000));
                     cJSON_AddNumberToObject(st, "sleepS", sleep_s);
+                    if (s_missed) {
+                        cJSON_AddNumberToObject(st, "missedWakes", s_missed);
+                        cJSON_AddStringToObject(st, "missedWhy", s_missed_why);
+                    }
                     cloud_status_now(st);
+                    if (cloud_flush(20000)) { s_missed = 0; s_missed_why[0] = 0; }
                     if (!woke) {
                         ESP_LOGI(TAG, "cold boot: staying awake %d s for the local web UI", AWAKE_AFTER_COLD_BOOT_S);
                         vTaskDelay(pdMS_TO_TICKS(AWAKE_AFTER_COLD_BOOT_S * 1000));
@@ -230,6 +247,9 @@ void app_main(void) {
     if (woke) {
         /* don't replace the content with the setup screen over a Wi-Fi blip */
         ESP_LOGW(TAG, "no Wi-Fi on timer wake; retrying later");
+        s_missed++;
+        if (info.n_failed) snprintf(s_missed_why, sizeof(s_missed_why), "%s: %s", info.failed[0], info.failed_why[0]);
+        else snprintf(s_missed_why, sizeof(s_missed_why), "no saved network visible (%d networks seen)", n_scan);
         sleep_for(RETRY_SLEEP_S, "Wi-Fi unavailable");
     }
 
