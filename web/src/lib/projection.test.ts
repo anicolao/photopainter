@@ -54,6 +54,10 @@ describe('battery', () => {
 		const f = project([boot('A', 300, { vbus: true })], [status('A', 200, { batteryPercent: 26, batteryMv: 3753 })]).get('A')!;
 		expect(battery(f)).toMatchObject({ percent: 26, mv: 3753, at: 200 });
 	});
+	it('falls back to the supply rail for frames without a gauge', () => {
+		const f = project([boot('A', 100, {})], [status('A', 200, { supplyMv: 2997 })]).get('A')!;
+		expect(battery(f)).toMatchObject({ mv: 2997, supplyOnly: true, at: 200 });
+	});
 	it('prefers the newest reading, boot or status', () => {
 		const f = project([boot('A', 300, { batteryPercent: 30 })], [status('A', 200, { batteryPercent: 26 })]).get('A')!;
 		expect(battery(f)!.percent).toBe(30);

@@ -104,7 +104,7 @@
 	<section class="card">
 		<h2>Displaying</h2>
 		{#if shown?.data.image}
-			<div class="shown"><Displayed id={shown.data.image} battery={shown.data.battery} /></div>
+			<div class="shown"><Displayed id={shown.data.image} battery={shown.data.battery} width={f.lastBoot?.data.display?.width} height={f.lastBoot?.data.display?.height} /></div>
 			<p class="mut small">
 				Since {fmt(shown.at)} ({ago(shown.at, live.now)}){#if shown.data.nextWakeInS} · server asked for a re-check after {Math.round(shown.data.nextWakeInS / 60)} min{/if}
 				<br /><span class="url">{shown.data.url}</span>
@@ -135,19 +135,25 @@
 			{#if !validUrl}<p class="bad">Must start with http:// or https://</p>{/if}
 			{#if msg}<p class="bad">{msg}</p>{/if}
 			<p class="mut small">
-				A PNG of exactly 800×480 using the panel's colours (an indexed image, e.g. the
-				<a href="https://anicolao.github.io/hm/">hm chart</a>). The frame picks up a change at its next wake
-				(at most 5 minutes), or sooner if the server's <code>X-Next-Wake-In</code> says so.
+				{#if f.lastBoot?.data.display?.palette === 'bwr'}
+					A PNG of exactly {f.lastBoot.data.display.width}×{f.lastBoot.data.display.height} in black, white and red, 1 or 2 bits per pixel and
+					compressed with a small zlib window (this frame has little RAM): the
+					<a href="https://anicolao.github.io/hm/">hm chart</a> with <code>target=bwr42</code>.
+				{:else}
+					A PNG of exactly {f.lastBoot?.data.display?.width ?? 800}×{f.lastBoot?.data.display?.height ?? 480} using the panel's colours (an indexed
+					image, e.g. the <a href="https://anicolao.github.io/hm/">hm chart</a>).
+				{/if}
+				The frame picks up a change within 5 minutes, or sooner if the server's <code>X-Next-Wake-In</code> says so.
 			</p>
 		</section>
 
 		<section class="card">
 			<h2>Status</h2>
 			<dl>
-				<dt>Firmware</dt><dd>{f.lastBoot?.data.fw ?? '—'} {f.lastBoot?.data.idf ? `(IDF ${f.lastBoot.data.idf})` : ''}</dd>
+				<dt>Firmware</dt><dd>{f.lastBoot?.data.fw ?? '—'} {f.lastBoot?.data.idf ? `(${f.lastBoot.data.idf.startsWith('esp8266') ? '' : 'IDF '}${f.lastBoot.data.idf})` : ''}</dd>
 				<dt>Last boot</dt><dd>{f.lastBoot ? `${fmt(f.lastBoot.at)} — ${f.lastBoot.data.resetReason ?? ''}` : '—'}</dd>
 				<dt>Battery</dt>
-				<dd>{#if bat}{bat.percent ?? '?'}% · {bat.mv ? `${(bat.mv / 1000).toFixed(2)} V` : '?'} · {bat.vbus ? (bat.charging ? 'USB, charging' : 'USB') : 'on battery'} <span class="mut">({ago(bat.at, live.now)})</span>{:else}—{/if}</dd>
+				<dd>{#if bat?.supplyOnly}supply {bat.mv ? `${(bat.mv / 1000).toFixed(2)} V` : '?'} <span class="mut">(chip's 3.3 V rail; drops only when the battery is nearly flat · {ago(bat.at, live.now)})</span>{:else if bat}{bat.percent ?? '?'}% · {bat.mv ? `${(bat.mv / 1000).toFixed(2)} V` : '?'} · {bat.vbus ? (bat.charging ? 'USB, charging' : 'USB') : 'on battery'} <span class="mut">({ago(bat.at, live.now)})</span>{:else}—{/if}</dd>
 				<dt>Wi-Fi</dt><dd>{f.wifi ? `${f.wifi.data.ssid}, ${f.wifi.data.ip}, ${f.wifi.data.rssi} dBm` : '—'}</dd>
 				<dt>Display</dt><dd>{f.lastRefresh ? `${f.lastRefresh.data.screen} (${f.lastRefresh.data.ok ? 'ok' : 'failed'}) ${ago(f.lastRefresh.at, live.now)}` : '—'}</dd>
 				<dt>Sleep cycle</dt>
@@ -157,6 +163,7 @@
 		</section>
 	</div>
 
+	{#if power.length}
 	<section class="card">
 		<h2>Battery &amp; power</h2>
 		<BatteryChart readings={power} />
@@ -185,6 +192,7 @@
 			<p class="mut small">On USB power: unplug the frame to measure drain.</p>
 		{/if}
 	</section>
+	{/if}
 
 	<section class="card">
 		<h2>Event history</h2>

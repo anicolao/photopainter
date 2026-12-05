@@ -3,7 +3,9 @@
 
 	/** Content-addressed image ID from a displayRefreshed event. */
 	/** battery: the icon colour the frame drew over the image, if any. */
-	let { id, alt = 'What the frame displays', battery }: { id: string; alt?: string; battery?: string } = $props();
+	/** width, height: the frame's panel (boot event's display); defaults to the 7.3" PhotoPainter. */
+	let { id, alt = 'What the frame displays', battery, width = 800, height = 480 }:
+		{ id: string; alt?: string; battery?: string; width?: number; height?: number } = $props();
 	const batteryColour: Record<string, string> = { green: 'rgb(0,140,40)', yellow: 'rgb(255,230,0)', red: 'rgb(200,0,0)' };
 
 	let src = $state<string | null>(null);
@@ -23,7 +25,7 @@
 	});
 </script>
 
-<div class="panel">
+<div class="panel" style="aspect-ratio: {width} / {height}">
 	{#if src}
 		<img {src} {alt} />
 		{#if battery && batteryColour[battery]}
@@ -37,9 +39,10 @@
 
 <style>
 	/* the panel's own aspect ratio, framed like the device */
-	.panel { position: relative; aspect-ratio: 800 / 480; background: #fff; border: 6px solid #2a2a2a; border-radius: 4px;
+	.panel { position: relative; background: #fff; border: 6px solid #2a2a2a; border-radius: 4px;
 		display: grid; place-items: center; overflow: hidden; }
-	img { width: 100%; height: 100%; object-fit: contain; display: block; }
+	/* absolute, so the image can't stretch the grid track and get clipped */
+	img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
 	/* firmware: 40x20 at (744, 450), 3 px black outline, terminal on the right */
 	.bat { position: absolute; left: calc(100% * 744 / 800); top: calc(100% * 450 / 480);
 		width: calc(100% * 40 / 800); height: calc(100% * 20 / 480); box-sizing: border-box;

@@ -1,0 +1,70 @@
+# Admin site on GitHub Pages (gh-pages branch):
+#   main          -> https://anicolao.github.io/photopainter/
+#   pull request  -> https://anicolao.github.io/photopainter/pr<N>/ (removed when the PR closes)
+# Both use the production Firebase project, like the deployed site.
+name: Pages
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, closed]
+  workflow_dispatch:
+concurrency:
+  group: pages-publication
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  publish:
+    # PRs from forks can't write to gh-pages
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    environment:
+      name: ${{ github.event_name == 'pull_request' && 'preview' || 'github-pages' }}
+      url: https://anicolao.github.io/photopainter/${{ github.event_name == 'pull_request' && format('pr{0}/', github.event.pull_request.number) || '' }}
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      CLOSED: ${{ github.event.action == 'closed' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.CLOSED != 'true'
+      - uses: cachix/install-nix-action@v31
+        if: env.CLOSED != 'true'
+      - name: Check, test and build
+        if: env.CLOSED != 'true'
+        working-directory: web
+        env:
+          BASE_PATH: ${{ github.event_name == 'pull_request' && format('/photopainter/pr{0}', github.event.pull_request.number) || '/photopainter' }}
+        run: |
+          nix develop ..#web -c bash -euo pipefail -c '
+            npm ci
+            npm run check
+            npm test
+            npm run test:rules
+            npm run build'
+          printf '{"sourceCommit":"%s","run":"%s","builtAt":"%s"}\n' "$(git rev-parse HEAD)" \
+            "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" "$(date -u +%FT%TZ)" > build/version.json
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: site
+      - name: Assemble and push
+        run: |
+          set -euo pipefail
+          cd site
+          if [ -n "$PR" ]; then
+            rm -rf "pr$PR"
+            [ "$CLOSED" = true ] || cp -r ../web/build "pr$PR"
+          else
+            # replace the production site, keeping the PR previews
+            find . -mindepth 1 -maxdepth 1 ! -name .git ! -regex './pr[0-9]+' -exec rm -rf {} +
+            cp -r ../web/build/. .
+          fi
+          touch .nojekyll
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A
+          if git diff --cached --quiet; then echo "nothing to publish"; exit 0; fi
+          git commit -q -m "Publish ${PR:+PR $PR}${PR:-main} ($( [ "$CLOSED" = true ] && echo removed || git -C .. rev-parse --short HEAD ))"
+          git push -q origin HEAD:gh-pages

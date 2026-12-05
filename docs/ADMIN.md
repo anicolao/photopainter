@@ -93,8 +93,11 @@ npm test                     # projection/parsing unit tests
 npm run test:rules           # rules against the Firestore + Auth emulators
 npm run check                # svelte-check / TypeScript
 npm run deploy:firebase      # rules, indexes, auth providers
-npm run build && npm run deploy:pages   # publish web/build to gh-pages
+npm run build && npm run deploy:pages   # manual publish of web/build (keeps PR previews)
 ```
 
-After a Pages deploy, `https://anicolao.github.io/photopainter/version.json`
-records the source commit.
+The Pages workflow (`.github/workflows/pages.yml`) checks, tests and publishes
+the site: every push to `main` replaces `https://anicolao.github.io/photopainter/`,
+and each pull request gets a preview at `https://anicolao.github.io/photopainter/pr<N>/`
+(rebuilt on every push, removed when the PR closes). Previews use the production
+Firebase project. `version.json` in each records the source commit and run.

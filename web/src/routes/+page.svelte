@@ -28,7 +28,7 @@
 				<span class="pill {h}">{h}</span>
 			</div>
 			<div class="mut">Last seen {ago(f.lastSeen, live.now)}</div>
-			{#if shown?.data.image}<div class="thumb"><Displayed id={shown.data.image} battery={shown.data.battery} /></div>{/if}
+			{#if shown?.data.image}<div class="thumb"><Displayed id={shown.data.image} battery={shown.data.battery} width={f.lastBoot?.data.display?.width} height={f.lastBoot?.data.display?.height} /></div>{/if}
 			<dl>
 				<dt>Firmware</dt><dd>{f.lastBoot?.data.fw ?? '—'}</dd>
 				<dt>Battery</dt>
