@@ -54,6 +54,10 @@ if it reported within that plus 3 min, **quiet** within three intervals plus
 
 ## Wake cycle
 
+(ESP32 PhotoPainter. The ESP8266 frame follows the same cycle with its own
+limits, see `firmware8266/README.md`; the Raspberry Pi frame in `pi/` is mains
+powered and never sleeps, but checks its content on the same schedule.)
+
 A cold boot (power button, USB plug, flash) reports `boot` and
 `wifiConnected`, shows content, then stays awake 2 minutes for the local web
 UI. After that the frame deep-sleeps; each timer wake connects, checks the

@@ -32,6 +32,10 @@ background.
 
 Not yet: longer sleeps, OTA.
 
+Other frames using the same admin site: `firmware8266/` (Waveshare ESP8266
+driver board, 4.2" black/white/red) and `pi/` (Raspberry Pi with a Waveshare
+5.65" 7-colour ACeP panel).
+
 ## Build and flash
 
 Everything comes from the Nix flake:

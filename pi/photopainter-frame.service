@@ -1,0 +1,13 @@
+[Unit]
+Description=PhotoPainter frame (Waveshare 5.65" e-Paper (F))
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
+
+[Service]
+ExecStart=/usr/bin/python3 -u /opt/photopainter/frame.py
+WorkingDirectory=/opt/photopainter
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
