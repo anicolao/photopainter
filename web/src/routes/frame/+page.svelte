@@ -160,6 +160,11 @@
 					A PNG of exactly {f.lastBoot.data.display.width}×{f.lastBoot.data.display.height} in black, white and red, 1 or 2 bits per pixel and
 					compressed with a small zlib window (this frame has little RAM): the
 					<a href="https://anicolao.github.io/hm/">hm chart</a> with <code>target=bwr42</code>.
+				{:else if f.lastBoot?.data.display?.palette === 'acep7'}
+					Any PNG, JPEG or BMP: an indexed PNG of exactly {f.lastBoot.data.display.width}×{f.lastBoot.data.display.height}
+					whose palette entries are the panel's colour codes is shown as is (the
+					<a href="https://anicolao.github.io/hm/">hm chart</a> with <code>target=acep565</code>); anything else is
+					fitted to the panel and dithered to its seven colours.
 				{:else}
 					A PNG of exactly {f.lastBoot?.data.display?.width ?? 800}×{f.lastBoot?.data.display?.height ?? 480} using the panel's colours (an indexed
 					image, e.g. the <a href="https://anicolao.github.io/hm/">hm chart</a>).
@@ -171,7 +176,7 @@
 		<section class="card">
 			<h2>Status</h2>
 			<dl>
-				<dt>Firmware</dt><dd>{f.lastBoot?.data.fw ?? '—'} {f.lastBoot?.data.idf ? `(${f.lastBoot.data.idf.startsWith('esp8266') ? '' : 'IDF '}${f.lastBoot.data.idf})` : ''}</dd>
+				<dt>Firmware</dt><dd>{f.lastBoot?.data.fw ?? '—'} {f.lastBoot?.data.idf ? `(${/^v?\d/.test(f.lastBoot.data.idf) ? 'IDF ' : ''}${f.lastBoot.data.idf})` : ''}</dd>
 				<dt>Last boot</dt><dd>{f.lastBoot ? `${fmt(f.lastBoot.at)} — ${f.lastBoot.data.resetReason ?? ''}` : '—'}</dd>
 				<dt>Battery</dt>
 				<dd>{#if bat?.supplyOnly}supply {bat.mv ? `${(bat.mv / 1000).toFixed(2)} V` : '?'} <span class="mut">(chip's 3.3 V rail; drops only when the battery is nearly flat · {ago(bat.at, live.now)})</span>{:else if bat}{bat.percent ?? '?'}% · {bat.mv ? `${(bat.mv / 1000).toFixed(2)} V` : '?'} · {bat.vbus ? (bat.charging ? 'USB, charging' : 'USB') : 'on battery'} <span class="mut">({ago(bat.at, live.now)})</span>{:else}—{/if}</dd>
