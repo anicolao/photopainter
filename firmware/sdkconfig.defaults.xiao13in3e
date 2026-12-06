@@ -1,0 +1,5 @@
+# Seeed XIAO ESP32S3 (Sense) driving a Waveshare 13.3" e-Paper HAT+ (E).
+# Layered on sdkconfig.defaults; see the README for the build command.
+CONFIG_PP_BOARD_XIAO_13IN3E=y
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-8mb.csv"

@@ -1,0 +1,18 @@
+menu "PhotoPainter frame"
+
+choice PP_BOARD
+    prompt "Board and panel"
+    default PP_BOARD_PHOTOPAINTER
+    help
+        Which board the firmware drives. Each has its own sdkconfig defaults
+        file (see the README).
+
+config PP_BOARD_PHOTOPAINTER
+    bool "Waveshare ESP32-S3-PhotoPainter: 7.3\" Spectra 6, 800x480, AXP2101 PMIC"
+
+config PP_BOARD_XIAO_13IN3E
+    bool "Seeed XIAO ESP32S3 + Waveshare 13.3\" e-Paper HAT+ (E): Spectra 6, 1200x1600"
+
+endchoice
+
+endmenu

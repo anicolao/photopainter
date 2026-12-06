@@ -1,4 +1,7 @@
 #include "pmic.h"
+#include "sdkconfig.h"
+
+#if CONFIG_PP_BOARD_PHOTOPAINTER
 #include "driver/i2c_master.h"
 #include "driver/gpio.h"
 #include "esp_rom_sys.h"
@@ -206,3 +209,18 @@ bool pmic_charging(void) {
     uint8_t st;
     return rd(REG_STATUS2, &st) == ESP_OK && ((st >> 5) & 0x03) == 0x01;
 }
+
+#else  /* no PMIC on this board: nothing to set up, no battery readings */
+
+esp_err_t pmic_init(bool configure) { (void)configure; return ESP_ERR_NOT_SUPPORTED; }
+int  pmic_battery_mv(void) { return -1; }
+int  pmic_battery_percent(void) { return -1; }
+bool pmic_vbus_present(void) { return false; }
+bool pmic_charging(void) { return false; }
+int  pmic_power_on_reason(void) { return -1; }
+int  pmic_power_off_reason(void) { return -1; }
+void pmic_set_state(int state) { (void)state; }
+int  pmic_kept_power(void) { return -1; }
+int  pmic_prev_state(void) { return -1; }
+
+#endif

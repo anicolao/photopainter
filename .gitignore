@@ -1,4 +1,5 @@
 firmware/build/
+firmware/build-*/
 firmware/managed_components/
 firmware/sdkconfig.old
 backup/*.bin

@@ -34,7 +34,9 @@ static const char *TAG = "content";
 #define HEARTBEAT_S   CONTENT_MAX_SLEEP_S
 #define MIN_WAIT_S    60
 #define ERROR_WAIT_S  (5 * 60)
-#define MAX_IMAGE     (512 * 1024)
+/* largest PNG accepted: 512 KB, or a little over an uncompressed 4-bit frame on big panels */
+#define FRAME_BYTES   (EPD_WIDTH * EPD_HEIGHT / 2 + 64 * 1024)
+#define MAX_IMAGE     (FRAME_BYTES > 512 * 1024 ? FRAME_BYTES : 512 * 1024)
 #define MAX_URL       2048
 #define MAX_STORED_IMAGE (64 * 1024)   /* larger images are shown but not uploaded */
 
