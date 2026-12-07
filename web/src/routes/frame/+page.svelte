@@ -117,7 +117,7 @@
 	<section class="card">
 		<h2>Displaying</h2>
 		{#if shown?.data.image}
-			<div class="shown"><Displayed id={shown.data.image} battery={shown.data.battery} width={f.lastBoot?.data.display?.width} height={f.lastBoot?.data.display?.height} /></div>
+			<div class="shown"><Displayed id={shown.data.image} url={shown.data.url} battery={shown.data.battery} width={f.lastBoot?.data.display?.width} height={f.lastBoot?.data.display?.height} /></div>
 			<p class="mut small">
 				Since {fmt(shown.at)} ({ago(shown.at, live.now)}){#if shown.data.nextWakeInS} · server asked for a re-check after {Math.round(shown.data.nextWakeInS / 60)} min{/if}
 				<br /><span class="url">{shown.data.url}</span>

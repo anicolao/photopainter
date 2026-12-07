@@ -286,6 +286,15 @@ static bool authenticate(void) {
     return ok;
 }
 
+bool cloud_id_token(char *out, size_t cap) {
+    if (!s_auth) return false;
+    xSemaphoreTake(s_auth, portMAX_DELAY);
+    bool ok = authenticate() && strlen(s_id_token) < cap;
+    if (ok) strcpy(out, s_id_token);
+    xSemaphoreGive(s_auth);
+    return ok;
+}
+
 /* ----------------------------------------------------- Firestore encoding */
 
 static cJSON *fs_value(const cJSON *v) {

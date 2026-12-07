@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { imageUrl } from './firebase.ts';
+	import { isPrivateContent } from './privacy.ts';
 
 	/** Content-addressed image ID from a displayRefreshed event. */
 	/** battery: the icon colour the frame drew over the image, if any. */
 	/** width, height: the frame's panel (boot event's display); defaults to the 7.3" PhotoPainter. */
-	let { id, alt = 'What the frame displays', battery, width = 800, height = 480 }:
-		{ id: string; alt?: string; battery?: string; width?: number; height?: number } = $props();
+	/** url: the content URL the image came from; private content is never stored or previewed. */
+	let { id, alt = 'What the frame displays', battery, width = 800, height = 480, url }:
+		{ id: string; alt?: string; battery?: string; width?: number; height?: number; url?: string } = $props();
 	const batteryColour: Record<string, string> = { green: 'rgb(0,140,40)', yellow: 'rgb(255,230,0)', red: 'rgb(200,0,0)' };
 
 	let src = $state<string | null>(null);
@@ -18,6 +20,7 @@
 			(u) => {
 				if (want !== id) return;
 				if (u) src = u;
+				else if (isPrivateContent(url)) problem = 'Private photo: shown only on the frame';
 				else problem = 'Image not stored (too large)';
 			},
 			(e) => (problem = (e as Error).message)

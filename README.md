@@ -62,6 +62,7 @@ off, hold BOOT while powering on, then release BOOT.
 - `firmware/components/gfx` – text (generated DejaVu bitmap fonts) and QR codes
 - `firmware/components/cloud` – Firebase anonymous auth + Firestore event outbox
 - `web/` – SvelteKit admin site; `firebase/` – rules, indexes, client config
+- `functions/` – private photos from a Google Photos album for the 13.3" frame (`docs/GOOGLE_PHOTOS_DESIGN.md`)
 - `firmware/main` – Wi-Fi manager, saved networks (NVS), portal, screens
 - `firmware/partitions.csv` – 16 MB: NVS, two 4 MB OTA slots, 8 MB storage (`partitions-8mb.csv` for the XIAO)
 - `tools/gen_font.py` – regenerate fonts: `nix develop .#tools -c python3 tools/gen_font.py $DEJAVU/DejaVuSans.ttf font_sans20 20`
