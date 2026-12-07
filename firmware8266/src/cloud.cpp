@@ -154,10 +154,19 @@ void cloud_status_now(cJSON *extra) {
 /* ----------------------------------------------------------------- HTTP */
 
 /* POST over TLS; returns HTTP status or a negative HTTPClient error. */
-static int post(const char *url, const char *ctype, const char *bearer, const char *body, String &resp) {
+/* TLS receive buffer for these small requests. BearSSL's default (16 KB, the
+ * largest record a server may send) plus its X.509 context is ~24 KB of the
+ * ~28 KB free, and a fragmented heap then can't fit the context: an OOM abort
+ * that crash-looped cold boots. Google's servers size records to the data
+ * (these responses are 1-2 KB), so 8 KB is enough; a connection that fails
+ * with it is retried once with the full buffer. */
+#define SMALL_RX 8192
+
+static int post_with(int rx, const char *url, const char *ctype, const char *bearer, const char *body, String &resp) {
     resp = "";
-    Serial.printf("cloud: POST %.60s (heap %u, largest block %u)\n", url, ESP.getFreeHeap(), ESP.getMaxFreeBlockSize());
+    Serial.printf("cloud: POST %.60s (rx %d, heap %u, largest block %u)\n", url, rx, ESP.getFreeHeap(), ESP.getMaxFreeBlockSize());
     BearSSL::WiFiClientSecure tls;
+    tls.setBufferSizes(rx, 1024);
     tls.setTrustAnchors(cloud_trust_anchors());
     HTTPClient http;
     http.setTimeout(20000);
@@ -171,6 +180,18 @@ static int post(const char *url, const char *ctype, const char *bearer, const ch
     if (st <= 0) Serial.printf("cloud: POST %.40s failed: %s (TLS error %d)\n", url, HTTPClient::errorToString(st).c_str(),
                        tls.getLastSSLError());
     http.end();
+    return st;
+}
+
+static int post(const char *url, const char *ctype, const char *bearer, const char *body, String &resp) {
+    static bool s_small = true;   /* until a server needs more */
+    int st = post_with(s_small ? SMALL_RX : 16384, url, ctype, bearer, body, resp);
+    if (st <= 0 && s_small) {
+        s_small = false;
+        st = post_with(16384, url, ctype, bearer, body, resp);
+        if (st > 0) cloud_log('W', "cloud", "TLS needed the full 16 KB receive buffer");
+        else s_small = true;
+    }
     return st;
 }
 
@@ -319,8 +340,9 @@ static char *commit_body(const item_t *it) {
     cJSON_AddItemToArray(writes, w);
     char *out = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
-    /* with an image it's ~4 KB: keep it out of the heap TLS needs */
-    return it->image_b64 ? to_iram(out) : out;
+    /* keep it out of the heap TLS needs: a cold boot's DRAM is fragmented
+     * enough that even a small body here made the TLS setup run out (OOM) */
+    return to_iram(out);
 }
 
 typedef enum { SEND_OK, SEND_RETRY, SEND_DROP, SEND_REAUTH } send_result_t;
@@ -442,5 +464,5 @@ void cloud_init(void) {
 }
 
 void cloud_start(void) {
-    configTime(0, 0, "pool.ntp.org", "time.google.com");
+    configTime(0, 0, "time.google.com", "pool.ntp.org", "time.cloudflare.com");
 }

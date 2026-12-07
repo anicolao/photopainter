@@ -181,6 +181,7 @@ void app_main(void) {
     wifi_mgr_init();
     if (woke) s_wakes++;
     else { s_wakes = 0; s_missed = 0; s_missed_why[0] = 0; report_boot(); }
+    ota_boot();
 
     static saved_net_t saved[MAX_SAVED];
     static scan_entry_t scan[MAX_SCAN];
@@ -234,7 +235,11 @@ void app_main(void) {
                         cJSON_AddStringToObject(st, "missedWhy", s_missed_why);
                     }
                     cloud_status_now(st);
-                    if (cloud_flush(20000)) { s_missed = 0; s_missed_why[0] = 0; }
+                    if (cloud_flush(20000)) {
+                        s_missed = 0; s_missed_why[0] = 0;
+                        ota_mark_healthy();   /* a new image has proved itself: keep it */
+                        ota_check(!woke, s_wakes);
+                    }
                     if (!woke) {
                         ESP_LOGI(TAG, "cold boot: staying awake %d s for the local web UI", AWAKE_AFTER_COLD_BOOT_S);
                         vTaskDelay(pdMS_TO_TICKS(AWAKE_AFTER_COLD_BOOT_S * 1000));

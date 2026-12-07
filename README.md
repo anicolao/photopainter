@@ -32,7 +32,7 @@ background.
   red < 30%), and deep-sleeps between checks (5 minutes for now). See the
   wake cycle in `docs/ADMIN.md`.
 
-Not yet: longer sleeps, OTA.
+Over-the-air updates: see `docs/OTA_DESIGN.md`. Not yet: longer sleeps.
 
 Other frames using the same admin site: `firmware8266/` (Waveshare ESP8266
 driver board, 4.2" black/white/red) and `pi/` (Raspberry Pi with a Waveshare
@@ -51,6 +51,11 @@ tools/flash.sh --restore          # put the stock firmware back
 
 For the XIAO + 13.3" board, prefix `BOARD=xiao13in3e` (first time:
 `BOARD=xiao13in3e tools/flash.sh --full`).
+
+Deployed frames update themselves over the air from signed releases: bump
+`FW_VERSION` in a PR and the Firmware workflow publishes it on merge (see
+`docs/OTA_DESIGN.md`). USB-flashed apps are signed too, with
+`~/.config/photopainter/ota-signing-key.pem` (keep a backup).
 
 If the chip stops responding over USB, put it in download mode: power it fully
 off, hold BOOT while powering on, then release BOOT.

@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include "store.h"
 
-#define FW_VERSION "0.2.0-esp8266"
+#define FW_VERSION "0.3.8-esp8266"
 #define MAX_SCAN 16
 
 extern char g_device_id[5];      /* e.g. "9FE0" */
@@ -54,3 +54,11 @@ void portal_loop(void);
 
 /* ---- app.cpp ---- */
 int wifi_scan(scan_entry_t *out, int max);   /* sorted by RSSI, deduped */
+
+/* ---- ota.cpp: over-the-air updates (docs/OTA_DESIGN.md) ---- */
+/* Timer wakes between update checks (a cold boot always checks). */
+#define OTA_EVERY_WAKES 12
+/* Install the board's published version if it differs; restarts on success. */
+void ota_check(bool cold, uint32_t wakes, uint32_t supply_mv);
+/* Save the wall clock (plus secs_ahead) for the next start; see app.cpp. */
+void app_remember_clock(uint32_t secs_ahead);

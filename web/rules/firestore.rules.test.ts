@@ -87,6 +87,13 @@ describe('content', () => {
 		await assertFails(setDoc(doc(db('frameA'), 'events/c2'), frameEvent('frameA', 'contentFailed', { url: 'https://x/y', status: '502', error: 'e' })));
 		await assertSucceeds(setDoc(doc(db('frameA'), 'events/c3'), frameEvent('frameA', 'contentRecovered', { url: 'https://x/y' })));
 	});
+	it('accepts firmware update reports from the frame', async () => {
+		await assertSucceeds(setDoc(doc(db('frameA'), 'events/f1'), frameEvent('frameA', 'firmwareUpdate', { from: '0.5.0', to: '0.5.1', ok: true, bytes: 1249280, ms: 19146 })));
+		await assertSucceeds(setDoc(doc(db('frameA'), 'events/f2'), frameEvent('frameA', 'firmwareUpdate', { from: '0.5.0', to: '0.5.1', ok: false, error: 'ESP_ERR_OTA_VALIDATE_FAILED', bytes: 1, ms: 2 })));
+		await assertFails(setDoc(doc(db('frameA'), 'events/f3'), frameEvent('frameA', 'firmwareUpdate', { from: '0.5.0', to: '0.5.1', ok: 'yes' })));
+		await assertSucceeds(setDoc(doc(db('frameA'), 'events/f4'), frameEvent('frameA', 'firmwareRollback', { failed: '0.5.2', running: '0.5.1' })));
+		await assertFails(setDoc(doc(db('frameA'), 'events/f5'), frameEvent('frameA', 'firmwareRollback', { failed: '0.5.2', running: '0.5.1', url: 'x' })));
+	});
 });
 
 describe('telemetry', () => {

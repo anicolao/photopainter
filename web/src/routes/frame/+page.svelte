@@ -87,6 +87,12 @@
 				return `Content problem: ${e.data.error}`;
 			case 'contentRecovered':
 				return 'Content fetching works again';
+			case 'firmwareUpdate':
+				return e.data.ok
+					? `Installed firmware ${e.data.to} over the air (was ${e.data.from}${e.data.ms ? `; ${(e.data.ms / 1000).toFixed(1)} s` : ''})`
+					: `Firmware update ${e.data.from} → ${e.data.to} failed: ${e.data.error ?? 'unknown error'}`;
+			case 'firmwareRollback':
+				return `Firmware ${e.data.failed} didn't start properly; went back to ${e.data.running}`;
 			case 'renamed':
 				return `Renamed to “${e.data.name}”`;
 			case 'contentUrlSet':

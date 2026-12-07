@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include "esp_wifi_types.h"
 
-#define FW_VERSION "0.4.1"
+#define FW_VERSION "0.5.4"
 #define MAX_SAVED 8
 #define MAX_SCAN  20
 
@@ -84,3 +84,13 @@ bool png_to_framebuffer(const uint8_t *png, size_t len, char *err, size_t errlen
  * returns seconds until the next check: the sooner of the server's
  * X-Next-Wake-In and CONTENT_MAX_SLEEP_S. */
 int content_run(const char *ssid, const char *ip);
+
+/* ---- ota.c: over-the-air updates (docs/OTA_DESIGN.md) ---- */
+/* Timer wakes between update checks (a cold boot always checks). */
+#define OTA_EVERY_WAKES 12
+/* At startup: note whether this image is on probation, report a rollback. */
+void ota_boot(void);
+/* This image works (online, status delivered): cancel the rollback. */
+void ota_mark_healthy(void);
+/* Install the board's published version if it differs; restarts on success. */
+void ota_check(bool cold, uint32_t wakes);

@@ -64,7 +64,14 @@ service cloud.firestore {
                 && d.data.keys().hasOnly(['url', 'status', 'error'])
                 && str(d.data.url, 0, 2048) && d.data.status is int && str(d.data.error, 0, 256))
           || (d.type == 'contentRecovered'
-                && d.data.keys().hasOnly(['url']) && str(d.data.url, 0, 2048));
+                && d.data.keys().hasOnly(['url']) && str(d.data.url, 0, 2048))
+          // over-the-air updates (docs/OTA_DESIGN.md)
+          || (d.type == 'firmwareUpdate'
+                && d.data.keys().hasOnly(['from', 'to', 'ok', 'error', 'bytes', 'ms'])
+                && str(d.data.from, 1, 32) && str(d.data.to, 1, 32) && d.data.ok is bool)
+          || (d.type == 'firmwareRollback'
+                && d.data.keys().hasOnly(['failed', 'running'])
+                && str(d.data.failed, 1, 32) && str(d.data.running, 1, 32));
     }
 
     function validTelemetry(d) {
