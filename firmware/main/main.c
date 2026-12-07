@@ -10,6 +10,7 @@
 #include "nvs_flash.h"
 #include "mdns.h"
 #include "pmic.h"
+#include "epd.h"
 #include "cloud.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -62,8 +63,10 @@ static void add_power(cJSON *d) {
     int mv = pmic_battery_mv(), pct = pmic_battery_percent();
     if (mv > 0) cJSON_AddNumberToObject(d, "batteryMv", mv);
     if (pct >= 0) cJSON_AddNumberToObject(d, "batteryPercent", pct);
+#if CONFIG_PP_BOARD_PHOTOPAINTER   /* no PMIC elsewhere: nothing to report */
     cJSON_AddBoolToObject(d, "vbus", pmic_vbus_present());
     cJSON_AddBoolToObject(d, "charging", pmic_charging());
+#endif
 }
 
 /* Status heartbeat contents (called by the cloud task every 15 minutes). */
@@ -106,6 +109,9 @@ static void report_boot(void) {
     cJSON_AddStringToObject(d, "deviceId", g_device_id);
     cJSON_AddStringToObject(d, "fw", FW_VERSION);
     cJSON_AddStringToObject(d, "idf", esp_get_idf_version());
+#if CONFIG_PP_BOARD_XIAO_13IN3E
+    cJSON_AddStringToObject(d, "board", "XIAO ESP32S3 + 13.3\" e-Paper HAT+ (E)");
+#endif
     cJSON_AddStringToObject(d, "resetReason", reset_reason());
     add_crash(d);
     add_power(d);
@@ -119,8 +125,8 @@ static void report_boot(void) {
         cJSON_AddStringToObject(d, "pmicPrev", pmic_prev_state() == PMIC_STATE_ASLEEP ? "asleep"
                                              : pmic_prev_state() == PMIC_STATE_AWAKE ? "awake" : "unknown");
     cJSON *disp = cJSON_AddObjectToObject(d, "display");
-    cJSON_AddNumberToObject(disp, "width", 800);
-    cJSON_AddNumberToObject(disp, "height", 480);
+    cJSON_AddNumberToObject(disp, "width", EPD_WIDTH);
+    cJSON_AddNumberToObject(disp, "height", EPD_HEIGHT);
     cJSON_AddStringToObject(disp, "palette", "spectra6");
     cloud_event("boot", d);
 }
@@ -205,7 +211,7 @@ void app_main(void) {
                     if (!woke) {
                         report_wifi(saved[i].ssid, ip, connect_us);
                         char note[160];
-                        if (netstore_get_str("note", note, sizeof(note))) {
+                        if (netstore_get_str("note", note, sizeof(note)) && note[0]) {
                             cloud_log('I', "setup", note);
                             netstore_set_str("note", "");
                         }

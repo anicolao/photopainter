@@ -1,7 +1,9 @@
 # PhotoPainter e-ink firmware
 
 Replacement ESP-IDF firmware for the Waveshare ESP32-S3 PhotoPainter
-(7.3" 800×480 Spectra 6 panel). See `docs/DESIGN_DISCUSSION.md` for the design
+(7.3" 800×480 Spectra 6 panel). The same firmware also builds for a Seeed XIAO
+ESP32S3 driving a Waveshare 13.3" e-Paper HAT+ (E) (1200×1600 Spectra 6); see
+"Other boards" below. See `docs/DESIGN_DISCUSSION.md` for the design
 background.
 
 ## Current stage
@@ -47,19 +49,56 @@ tools/flash.sh --full             # first flash after stock firmware
 tools/flash.sh --restore          # put the stock firmware back
 ```
 
+For the XIAO + 13.3" board, prefix `BOARD=xiao13in3e` (first time:
+`BOARD=xiao13in3e tools/flash.sh --full`).
+
 If the chip stops responding over USB, put it in download mode: power it fully
 off, hold BOOT while powering on, then release BOOT.
 
 ## Layout
 
-- `firmware/components/epd` – Spectra 6 panel driver (pins/init from Waveshare's BSP)
+- `firmware/components/epd` – Spectra 6 panel drivers: `epd.c` (7.3", pins/init from Waveshare's BSP), `epd_13in3e.c` (13.3" HAT+)
 - `firmware/components/pmic` – AXP2101 rails, battery voltage/percentage
 - `firmware/components/gfx` – text (generated DejaVu bitmap fonts) and QR codes
 - `firmware/components/cloud` – Firebase anonymous auth + Firestore event outbox
 - `web/` – SvelteKit admin site; `firebase/` – rules, indexes, client config
 - `firmware/main` – Wi-Fi manager, saved networks (NVS), portal, screens
-- `firmware/partitions.csv` – 16 MB: NVS, two 4 MB OTA slots, 8 MB storage
+- `firmware/partitions.csv` – 16 MB: NVS, two 4 MB OTA slots, 8 MB storage (`partitions-8mb.csv` for the XIAO)
 - `tools/gen_font.py` – regenerate fonts: `nix develop .#tools -c python3 tools/gen_font.py $DEJAVU/DejaVuSans.ttf font_sans20 20`
+
+## Other boards
+
+`CONFIG_PP_BOARD_*` (menu "PhotoPainter frame") picks the board. The default is
+the PhotoPainter; `sdkconfig.defaults.xiao13in3e` selects:
+
+**Seeed XIAO ESP32S3 (Sense) + Waveshare 13.3" e-Paper HAT+ (E)**: 1200×1600
+portrait Spectra 6 split across two controllers (`components/epd/epd_13in3e.c`),
+8 MB flash (`partitions-8mb.csv`: two 3 MB OTA slots), 8 MB octal PSRAM. Power
+(Seeed schematic, XIAO ESP32-S3 Sense rev 1.3): an SGM40567 linear Li-ion
+charger at 110 mA from USB, with power path (USB feeds the board through a
+Schottky diode while a P-MOSFET disconnects the battery), and an SGM6029 buck
+to 3.3 V rated 600 mA, shared by the ESP32 and the panel. The battery is not
+wired to any GPIO and there is no fuel gauge, so the firmware has no battery
+readings or battery icon unless a divider is added. The panel's supply is
+switched by the HAT's PWR line and held off through deep sleep. Content URLs must serve a
+1200×1600 indexed PNG. Wiring (HAT wire → XIAO pad, GPIO):
+
+| HAT+ | XIAO | GPIO | |
+| --- | --- | --- | --- |
+| VCC | 3V3 | | |
+| GND | GND | | |
+| DIN | D10 | 9 | SPI MOSI |
+| SCLK | D8 | 7 | SPI SCK |
+| CS_M | D5 | 6 | left half |
+| CS_S | D4 | 5 | right half |
+| RST | D3 | 4 | |
+| DC | D7 | 44 | unused by this panel, held low |
+| BUSY | D1 | 2 | low = busy |
+| PWR | D0 | 1 | high = panel powered |
+
+D2 (GPIO3) is the microSD chip select on the Sense expansion board, which
+shares D8/D9/D10 with the panel; the firmware drives it high so the card ignores
+the panel's traffic.
 
 ## Stock firmware backup
 
