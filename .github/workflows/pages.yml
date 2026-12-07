@@ -57,8 +57,9 @@ jobs:
             rm -rf "pr$PR"
             [ "$CLOSED" = true ] || cp -r ../web/build "pr$PR"
           else
-            # replace the production site, keeping the PR previews
-            find . -mindepth 1 -maxdepth 1 ! -name .git ! -regex './pr[0-9]+' -exec rm -rf {} +
+            # replace the production site, keeping the PR previews and the
+            # firmware releases (tools/release-fw.sh)
+            find . -mindepth 1 -maxdepth 1 ! -name .git ! -name firmware ! -regex './pr[0-9]+' -exec rm -rf {} +
             cp -r ../web/build/. .
           fi
           touch .nojekyll

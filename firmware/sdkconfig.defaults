@@ -9,8 +9,14 @@ CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 # Console over the built-in USB Serial/JTAG
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
-# OTA rollback support (health confirmation to come)
+# OTA (docs/OTA_DESIGN.md): a new image must confirm itself or the bootloader
+# goes back to the old one; updates must be signed with the running app's key
+# (RSA-3072, signed after the build by tools/sign-fw.sh; no secure boot eFuses).
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
+# CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES is not set
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 CONFIG_LWIP_MAX_SOCKETS=16

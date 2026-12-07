@@ -115,7 +115,19 @@ export type FrameEvent =
 	| (FrameBase & { type: 'wifiConnected'; data: WifiData })
 	| (FrameBase & { type: 'displayRefreshed'; data: RefreshData })
 	| (FrameBase & { type: 'contentFailed'; data: ContentFailedData })
-	| (FrameBase & { type: 'contentRecovered'; data: { url: string } });
+	| (FrameBase & { type: 'contentRecovered'; data: { url: string } })
+	| (FrameBase & { type: 'firmwareUpdate'; data: FirmwareUpdateData })
+	| (FrameBase & { type: 'firmwareRollback'; data: { failed: string; running: string } });
+
+/** An over-the-air update attempt (docs/OTA_DESIGN.md). */
+export interface FirmwareUpdateData {
+	from: string;
+	to: string;
+	ok: boolean;
+	error?: string;
+	bytes?: number;
+	ms?: number;
+}
 
 export type UserEvent =
 	| (Base & { source: 'user'; type: 'renamed'; data: { name: string } })
@@ -185,6 +197,10 @@ export function parseDomainEvent(id: string, d: Raw): DomainEvent | null {
 	if (d.type === 'contentFailed' && isStr(data.url) && isNum(data.status) && isStr(data.error))
 		return { ...b, type: 'contentFailed', data: data as unknown as ContentFailedData };
 	if (d.type === 'contentRecovered' && isStr(data.url)) return { ...b, type: 'contentRecovered', data: { url: data.url } };
+	if (d.type === 'firmwareUpdate' && isStr(data.from) && isStr(data.to) && typeof data.ok === 'boolean')
+		return { ...b, type: 'firmwareUpdate', data: data as unknown as FirmwareUpdateData };
+	if (d.type === 'firmwareRollback' && isStr(data.failed) && isStr(data.running))
+		return { ...b, type: 'firmwareRollback', data: { failed: data.failed, running: data.running } };
 	return null;
 }
 

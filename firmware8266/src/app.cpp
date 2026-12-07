@@ -19,6 +19,8 @@
 #include <Arduino.h>
 #include <ESP8266WiFi.h>
 #include <user_interface.h>
+#include <sys/time.h>
+#include <time.h>
 #include "cloud.h"
 #include "epd.h"
 
@@ -44,9 +46,10 @@ static char s_ssid[33], s_ip[16];
 static uint32_t s_setup_since, s_supply_mv;
 
 /* Survives deep sleep and software restarts (RTC user memory). */
-#define RTC_MAGIC 0x50503832u
+#define RTC_MAGIC 0x50503833u
 static struct {
     uint32_t magic;
+    uint32_t epoch;            /* expected wall-clock time (s) at the next start, 0 = unknown */
     uint32_t wakes;            /* timer wakes since the last reset */
     uint32_t missed;           /* timer wakes that couldn't report */
     uint32_t setup_restarts;   /* setup-mode retries without a visitor */
@@ -61,9 +64,28 @@ static void rtc_load(void) {
 
 static void rtc_save(void) { ESP.rtcUserMemoryWrite(0, (uint32_t *)&s_rtc, sizeof(s_rtc)); }
 
+/* NTP sometimes takes longer than a wake can wait, and without the time TLS
+ * can't check certificates, so nothing gets sent. Carry the clock across
+ * deep sleep (and our own restarts) instead: good to a few seconds, which is
+ * plenty for certificates; NTP corrects it when it answers. */
+void app_remember_clock(uint32_t secs_ahead) {
+    time_t now = time(nullptr);
+    s_rtc.epoch = cloud_clock_valid() ? (uint32_t)now + secs_ahead : 0;
+    rtc_save();
+}
+
+static void restore_clock(void) {
+    bool ours = s_woke || ESP.getResetInfoPtr()->reason == REASON_SOFT_RESTART;
+    if (!ours || s_rtc.epoch < 1735689600) return;
+    struct timeval tv = { (time_t)s_rtc.epoch + (time_t)(millis() / 1000), 0 };
+    settimeofday(&tv, nullptr);
+    s_rtc.epoch = 0;   /* used once: set again before the next sleep or restart */
+    Serial.printf("app: clock restored from before the restart (%lu)\n", (unsigned long)tv.tv_sec);
+}
+
 static void __attribute__((noreturn)) sleep_for(int secs, const char *why) {
     Serial.printf("app: deep sleep %d s (%s), awake %lu ms\n", secs, why, millis());
-    rtc_save();
+    app_remember_clock(secs);
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
     delay(10);
@@ -219,7 +241,11 @@ static void __attribute__((noreturn)) run_online(uint32_t connect_ms) {
         cJSON_AddStringToObject(st, "missedWhy", s_rtc.missed_why);
     }
     cloud_status_now(st);
-    if (cloud_pump(30000)) { s_rtc.missed = 0; s_rtc.missed_why[0] = 0; }
+    if (cloud_pump(30000)) {
+        s_rtc.missed = 0; s_rtc.missed_why[0] = 0;
+        rtc_save();
+        ota_check(!s_woke, s_rtc.wakes, s_supply_mv);
+    }
     sleep_for(sleep_s, "next content check");
 }
 
@@ -228,6 +254,7 @@ void app_setup(void) {
     s_woke = ESP.getResetInfoPtr()->reason == REASON_DEEP_SLEEP_AWAKE;
     s_supply_mv = ESP.getVcc();   /* before Wi-Fi: no radio load */
     rtc_load();
+    restore_clock();
     if (s_woke) s_rtc.wakes++;
     else s_rtc.wakes = 0;
     Serial.printf("\n\nPhotoPainter firmware %s (ESP8266, reset: %s, supply %lu mV, wake %lu)\n",
@@ -240,7 +267,7 @@ void app_setup(void) {
     cloud_init();
     if (!s_woke) report_boot();
 
-    /* heap, not static: freed once online (setup mode keeps them) */
+    /* heap, not static: freed before going online (setup mode keeps them) */
     saved_net_t *saved = (saved_net_t *)calloc(MAX_SAVED, sizeof(saved_net_t));
     scan_entry_t *scan = (scan_entry_t *)calloc(MAX_SCAN, sizeof(scan_entry_t));
     if (!saved || !scan) ESP.restart();
@@ -260,7 +287,7 @@ void app_setup(void) {
                 snprintf(s_rtc.missed_why, sizeof(s_rtc.missed_why), "%.20s: %s", saved[i].ssid, why);
             }
         }
-        if (s_online) run_online(t_connect);
+        if (s_online) { free(saved); free(scan); run_online(t_connect); }
         if (n_saved > 0) {
             /* don't replace the content with the setup screen over a Wi-Fi blip */
             s_rtc.missed++;
@@ -307,6 +334,7 @@ void app_setup(void) {
             cloud_log('I', "setup", "%s", note);
             netstore_set_str("note", "");
         }
+        free(saved); free(scan);   /* leave DRAM to TLS (see cloud.cpp) */
         run_online(t_connect);
     }
 

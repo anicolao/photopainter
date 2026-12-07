@@ -52,6 +52,17 @@ Restore it with `esptool --chip esp8266 -p PORT write-flash 0 backup.bin`.
 - **Memory.** TLS needs ~25 KB of contiguous-ish DRAM; long-lived data (trust
   anchors, tokens, queued reports, image uploads) lives in the second heap in
   IRAM (`mmu=4816H`), and BearSSL's 6 KB stack is allocated once at boot.
+- **Updates.** Over the air from the admin site (`docs/OTA_DESIGN.md`):
+  signed images, checked on a cold boot and every 12th wake, only with a
+  healthy supply. There's no rollback: test an ESP8266 release on a frame on
+  the desk first.
+- **TLS memory.** A connection with BearSSL's default 16 KB receive buffer
+  plus its certificate context is ~24 KB of the ~28 KB free; Firestore
+  requests use 8 KB (Google sizes records to the data) and fall back to
+  16 KB if a server needs it.
+- **Time.** Certificates need the time; NTP sometimes answers too slowly for
+  a short wake, so the clock is saved in RTC memory before deep sleep and
+  restored on waking.
 - **Panel controller.** Waveshare's original 4.2" (B) uses a UC8176, the V2 an
   SSD1683; the driver detects which from the BUSY line's idle level after
   reset and reports it in each `displayRefreshed` event (`controller`).
