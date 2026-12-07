@@ -168,6 +168,15 @@ requests now use an 8 KB receive buffer, falling back to 16 KB), and wakes
 lost when NTP was slow (the clock is now carried across deep sleep in RTC
 memory).
 
+The first release through the workflow found one more: 0.3.8 kept its
+clock in the first 128 bytes of RTC user memory, where the ESP8266 core's
+bootloader expects its "copy the new image" command. Saving the clock just
+before the post-update restart erased the command, so the frame rebooted
+into the old image and downloaded the update again, in a loop. Our RTC data
+now starts at byte 128, and the attempt count is only cleared once the new
+version is running, so an install that doesn't take stops after 3 tries.
+0.3.8 itself can't install updates; a frame on it needs one USB flash.
+
 ## Not in this version
 
 Staged rollouts and per-frame versions (one board = one version for now;

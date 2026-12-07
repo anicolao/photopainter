@@ -84,7 +84,13 @@ void ota_check(bool cold, uint32_t wakes, uint32_t supply_mv) {
     if (!cold && wakes % OTA_EVERY_WAKES != 0) return;
     char want[32], url[128];
     if (!get_manifest(want, sizeof(want), url, sizeof(url))) return;
-    if (strcmp(want, FW_VERSION) == 0) { Serial.printf("ota: firmware %s is current\n", FW_VERSION); return; }
+    if (strcmp(want, FW_VERSION) == 0) {
+        /* the attempt count is only cleared once the new version is running:
+         * an install that doesn't take still counts against MAX_TRIES */
+        if (tries(want)) set_tries(want, 0);
+        Serial.printf("ota: firmware %s is current\n", FW_VERSION);
+        return;
+    }
     if (supply_mv && supply_mv < MIN_SUPPLY_MV) {
         Serial.printf("ota: %s available; waiting for a healthy supply (%u mV)\n", want, supply_mv);
         return;
@@ -122,7 +128,6 @@ void ota_check(bool cold, uint32_t wakes, uint32_t supply_mv) {
         cloud_pump(20000);   /* the queue doesn't survive deep sleep */
         return;
     }
-    set_tries(want, 0);
     Serial.printf("ota: installed %s in %u ms; restarting\n", want, ms);
     cloud_pump(20000);
     app_remember_clock(2);

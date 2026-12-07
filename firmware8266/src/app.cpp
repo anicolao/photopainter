@@ -45,8 +45,12 @@ static bool s_online, s_setup, s_woke;
 static char s_ssid[33], s_ip[16];
 static uint32_t s_setup_since, s_supply_mv;
 
-/* Survives deep sleep and software restarts (RTC user memory). */
-#define RTC_MAGIC 0x50503833u
+/* Survives deep sleep and software restarts (RTC user memory). The first
+ * 128 bytes (32 blocks) belong to the core: its bootloader reads the "copy
+ * the new image" command there after an update, so writing them between
+ * Update.end() and the restart silently cancels the update. */
+#define RTC_OFFSET 32
+#define RTC_MAGIC 0x50503834u
 static struct {
     uint32_t magic;
     uint32_t epoch;            /* expected wall-clock time (s) at the next start, 0 = unknown */
@@ -57,12 +61,12 @@ static struct {
 } s_rtc;
 
 static void rtc_load(void) {
-    ESP.rtcUserMemoryRead(0, (uint32_t *)&s_rtc, sizeof(s_rtc));
+    ESP.rtcUserMemoryRead(RTC_OFFSET, (uint32_t *)&s_rtc, sizeof(s_rtc));
     if (s_rtc.magic != RTC_MAGIC) { memset(&s_rtc, 0, sizeof(s_rtc)); s_rtc.magic = RTC_MAGIC; }
     s_rtc.missed_why[sizeof(s_rtc.missed_why) - 1] = 0;
 }
 
-static void rtc_save(void) { ESP.rtcUserMemoryWrite(0, (uint32_t *)&s_rtc, sizeof(s_rtc)); }
+static void rtc_save(void) { ESP.rtcUserMemoryWrite(RTC_OFFSET, (uint32_t *)&s_rtc, sizeof(s_rtc)); }
 
 /* NTP sometimes takes longer than a wake can wait, and without the time TLS
  * can't check certificates, so nothing gets sent. Carry the clock across
