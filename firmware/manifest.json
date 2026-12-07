@@ -1,13 +1,13 @@
 {
   "boards": {
     "esp8266-bwr42": {
-      "commit": "b7337af9f7daffabf1c280cc4be2c605682f68d8",
+      "commit": "844735000272fa435556ef5061cf8aaca12138c5",
       "dirty": false,
-      "path": "esp8266-bwr42/0.3.8-esp8266.bin",
-      "publishedAt": "2026-12-07T21:40:55Z",
-      "sha256": "d265f7a8effadc9ced8c6f84e2ac8aa9e600df95af8026a749f636516d9ef966",
-      "size": 565748,
-      "version": "0.3.8-esp8266"
+      "path": "esp8266-bwr42/0.3.10-esp8266.bin",
+      "publishedAt": "2026-12-07T21:49:10Z",
+      "sha256": "e172de88f1404ac94c676e4dc2cfd89f4c5eb8460ea245ed32ccbf6ee945d958",
+      "size": 565780,
+      "version": "0.3.10-esp8266"
     },
     "photopainter": {
       "commit": "b7337af9f7daffabf1c280cc4be2c605682f68d8",
