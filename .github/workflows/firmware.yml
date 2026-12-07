@@ -1,0 +1,131 @@
+# Firmware builds and over-the-air releases (docs/OTA_DESIGN.md).
+#   pull request          build every board (unsigned): does it compile?
+#   push to main          build, then sign and publish each board whose
+#                         FW_VERSION isn't published yet: bumping FW_VERSION
+#                         in a merged PR is what releases it
+#   run workflow (manual) release one board, or point it at an already
+#                         published version ("select")
+# The signing key is the `firmware` environment's OTA_SIGNING_KEY secret,
+# which only runs from main can read. Only the release job sees it, and it
+# runs no build code: it signs the images the build jobs produced.
+name: Firmware
+on:
+  push:
+    branches: [main]
+    paths:
+      - firmware/**
+      - firmware8266/**
+      - tools/build8266.sh
+      - tools/gen8266.py
+      - tools/release-fw.sh
+      - tools/sign-fw.sh
+      - flake.nix
+      - flake.lock
+      - .github/workflows/firmware.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - firmware/**
+      - firmware8266/**
+      - tools/build8266.sh
+      - tools/gen8266.py
+      - tools/release-fw.sh
+      - tools/sign-fw.sh
+      - flake.nix
+      - flake.lock
+      - .github/workflows/firmware.yml
+  workflow_dispatch:
+    inputs:
+      board:
+        description: Board to release
+        type: choice
+        options: [all, photopainter, xiao13in3e, esp8266-bwr42]
+        default: all
+      select:
+        description: Instead of building, point the board at this published version (one board only)
+        type: string
+        default: ""
+permissions:
+  contents: read
+jobs:
+  build:
+    if: inputs.select == '' || inputs.select == null
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [photopainter, xiao13in3e, esp8266-bwr42]
+    steps:
+      - uses: actions/checkout@v4
+        if: inputs.board == null || inputs.board == 'all' || inputs.board == matrix.board
+      - uses: cachix/install-nix-action@v31
+        if: inputs.board == null || inputs.board == 'all' || inputs.board == matrix.board
+      - name: Build
+        if: inputs.board == null || inputs.board == 'all' || inputs.board == matrix.board
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          case "${{ matrix.board }}" in
+            photopainter)
+              nix develop -c bash -c 'cd firmware && idf.py build'
+              cp firmware/build/photopainter.bin out/ ;;
+            xiao13in3e)
+              nix develop -c bash -c 'cd firmware && idf.py -B build-xiao13in3e -D SDKCONFIG=build-xiao13in3e/sdkconfig \
+                -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.xiao13in3e" build'
+              cp firmware/build-xiao13in3e/photopainter.bin out/ ;;
+            esp8266-bwr42)
+              nix develop .#esp8266 -c tools/build8266.sh
+              cp firmware8266/build/firmware8266.ino.bin out/ ;;
+          esac
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        if: inputs.board == null || inputs.board == 'all' || inputs.board == matrix.board
+        with:
+          name: unsigned-${{ matrix.board }}
+          path: out/
+          retention-days: 7
+
+  release:
+    needs: build
+    # always() so a "select" run (which skips the build) still gets here
+    if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-24.04
+    environment: firmware
+    concurrency:
+      group: firmware-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - uses: actions/download-artifact@v4
+        if: needs.build.result == 'success'
+        with:
+          path: unsigned
+      - name: Sign and publish
+        env:
+          OTA_SIGNING_KEY_PEM: ${{ secrets.OTA_SIGNING_KEY }}
+          BOARD: ${{ inputs.board || 'all' }}
+          SELECT: ${{ inputs.select }}
+        run: |
+          set -euo pipefail
+          [ -n "$OTA_SIGNING_KEY_PEM" ] || { echo "OTA_SIGNING_KEY is not set for the firmware environment" >&2; exit 1; }
+          export OTA_SIGNING_KEY="$RUNNER_TEMP/ota-signing-key.pem"
+          trap 'rm -f "$OTA_SIGNING_KEY"' EXIT
+          (umask 077; printf '%s\n' "$OTA_SIGNING_KEY_PEM" > "$OTA_SIGNING_KEY")
+          git config --global user.name github-actions[bot]
+          git config --global user.email 41898282+github-actions[bot]@users.noreply.github.com
+          # release-fw.sh pushes from its own clone of gh-pages: give it this job's token
+          git config --global http.https://github.com/.extraheader "$(git config --local --get http.https://github.com/.extraheader)"
+          run() { nix shell nixpkgs#esptool nixpkgs#openssl nixpkgs#python3 -c tools/release-fw.sh "$@"; }
+          if [ -n "$SELECT" ]; then
+            [ "$BOARD" != all ] || { echo "select needs one board" >&2; exit 1; }
+            run "$BOARD" --select "$SELECT"
+            exit 0
+          fi
+          for b in photopainter xiao13in3e esp8266-bwr42; do
+            [ "$BOARD" = all ] || [ "$BOARD" = "$b" ] || continue
+            f=$(ls unsigned/unsigned-$b/*.bin)
+            if [ "$BOARD" = all ]; then run "$b" --image "$f" --if-new; else run "$b" --image "$f"; fi
+          done
