@@ -3,11 +3,11 @@
     "esp8266-bwr42": {
       "commit": "30b208af2bf71e3bebef43ea4050a4ab96d731a4",
       "dirty": true,
-      "path": "esp8266-bwr42/0.3.5-esp8266.bin",
-      "publishedAt": "2026-12-07T16:45:31Z",
-      "sha256": "73b6816531455925c0c31fe92a8bfc342aad8cb46a3a1005a660b888433d7803",
-      "size": 565524,
-      "version": "0.3.5-esp8266"
+      "path": "esp8266-bwr42/0.3.6-esp8266.bin",
+      "publishedAt": "2026-12-07T16:48:29Z",
+      "sha256": "40354d4f5fb745e85ec6cbe286231eb60f8964a3e743b3d02e9467fd6f68c850",
+      "size": 565540,
+      "version": "0.3.6-esp8266"
     },
     "xiao13in3e": {
       "commit": "30b208af2bf71e3bebef43ea4050a4ab96d731a4",
