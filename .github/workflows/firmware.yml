@@ -74,6 +74,9 @@ jobs:
                 -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.xiao13in3e" build'
               cp firmware/build-xiao13in3e/photopainter.bin out/ ;;
             esp8266-bwr42)
+              # nixpkgs runs arduino-cli in a bubblewrap FHS sandbox, which
+              # needs the user namespaces Ubuntu 24.04 restricts by default
+              sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
               nix develop .#esp8266 -c tools/build8266.sh
               cp firmware8266/build/firmware8266.ino.bin out/ ;;
           esac
