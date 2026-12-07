@@ -3,11 +3,11 @@
     "esp8266-bwr42": {
       "commit": "b7337af9f7daffabf1c280cc4be2c605682f68d8",
       "dirty": false,
-      "path": "esp8266-bwr42/0.3.9-esp8266.bin",
-      "publishedAt": "2026-12-07T20:18:04Z",
-      "sha256": "73433e9191c0a11b94c45003f6b62c77cf558c170f28903edb7886e853055791",
+      "path": "esp8266-bwr42/0.3.8-esp8266.bin",
+      "publishedAt": "2026-12-07T21:40:55Z",
+      "sha256": "d265f7a8effadc9ced8c6f84e2ac8aa9e600df95af8026a749f636516d9ef966",
       "size": 565748,
-      "version": "0.3.9-esp8266"
+      "version": "0.3.8-esp8266"
     },
     "photopainter": {
       "commit": "b7337af9f7daffabf1c280cc4be2c605682f68d8",
