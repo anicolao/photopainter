@@ -3,11 +3,11 @@
     "xiao13in3e": {
       "commit": "30b208af2bf71e3bebef43ea4050a4ab96d731a4",
       "dirty": true,
-      "path": "xiao13in3e/0.5.1.bin",
-      "publishedAt": "2026-12-07T15:01:51Z",
-      "sha256": "f3e34aec444a6c0abefc43c86e704274115da9da27bd74bf4b47e4222630925d",
+      "path": "xiao13in3e/0.5.2.bin",
+      "publishedAt": "2026-12-07T15:22:31Z",
+      "sha256": "abe055a6b5073d6d68f0686db4e9aecd29725f8ccf581b4c87261cf43ed2ecfc",
       "size": 1249280,
-      "version": "0.5.1"
+      "version": "0.5.2"
     }
   },
   "v": 1
