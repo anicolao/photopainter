@@ -128,6 +128,18 @@ static void report_failure(const char *url, int status, const char *error) {
     cloud_event("contentFailed", d);
 }
 
+/* Is url private content (CONFIG_PP_PRIVATE_CONTENT_URLS)? */
+static bool is_private(const char *url) {
+    const char *list = CONFIG_PP_PRIVATE_CONTENT_URLS;
+    while (*list) {
+        while (*list == ' ') list++;
+        size_t n = strcspn(list, " ");
+        if (n && strncmp(url, list, n) == 0 && (url[n] == 0 || url[n] == '?' || url[n] == '/')) return true;
+        list += n;
+    }
+    return false;
+}
+
 /* Fetch and show; returns seconds until the next fetch is due. */
 static int fetch_and_show(const char *url) {
     download_t d = { .wake_in = -1 };
@@ -144,18 +156,35 @@ static int fetch_and_show(const char *url) {
                 strcmp(stored_url, url) == 0 && netstore_get_str("c_etag", etag, sizeof(etag)) && etag[0];
     free(stored_url);
 
+    /* private content: the frame proves who it is, and nothing is passed on */
+    bool priv = is_private(url);
+    char *auth = NULL;
+    if (priv) {
+        auth = malloc(2048 + 8);
+        if (!auth || !cloud_id_token(auth + 7, 2048)) {
+            free(auth);
+            heap_caps_free(d.buf);
+            report_failure(url, -1, "no frame identity for private content");
+            return ERROR_WAIT_S;
+        }
+        memcpy(auth, "Bearer ", 7);
+    }
+
     esp_http_client_config_t cfg = {
         .url = url, .timeout_ms = 30000, .crt_bundle_attach = esp_crt_bundle_attach,
-        .event_handler = on_http, .user_data = &d, .buffer_size = 2048, .max_redirection_count = 5,
+        .event_handler = on_http, .user_data = &d, .buffer_size = 2048, .buffer_size_tx = 2048,
+        .max_redirection_count = priv ? 0 : 5, .disable_auto_redirect = priv,
         .user_agent = "PhotoPainter/" FW_VERSION,
     };
     int64_t t0 = esp_timer_get_time();
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
-    if (!c) { heap_caps_free(d.buf); return ERROR_WAIT_S; }
+    if (!c) { free(auth); heap_caps_free(d.buf); return ERROR_WAIT_S; }
     if (cond) esp_http_client_set_header(c, "If-None-Match", etag);
+    if (auth) esp_http_client_set_header(c, "Authorization", auth);
     esp_err_t err = esp_http_client_perform(c);
     int status = err == ESP_OK ? esp_http_client_get_status_code(c) : -1;
     esp_http_client_cleanup(c);
+    free(auth);
     int fetch_ms = (int)((esp_timer_get_time() - t0) / 1000);
     int wait = d.wake_in > 0 ? d.wake_in : HEARTBEAT_S;
 
@@ -169,7 +198,7 @@ static int fetch_and_show(const char *url) {
         report_failure(url, status, msg);
         if (d.wake_in <= 0) wait = ERROR_WAIT_S;
     } else if (d.overflow) {
-        report_failure(url, status, "image larger than 512 KB");
+        report_failure(url, status, "image larger than the download buffer");
     } else {
         /* content-addressed image ID: first 128 bits of SHA-256, hex */
         uint8_t hash[32];
@@ -197,7 +226,7 @@ static int fetch_and_show(const char *url) {
                 cJSON_AddNumberToObject(x, "fetchMs", fetch_ms);
                 cJSON_AddStringToObject(x, "battery", bucket);   /* icon drawn over the image */
                 if (d.wake_in > 0) cJSON_AddNumberToObject(x, "nextWakeInS", d.wake_in);
-                bool store = d.len <= MAX_STORED_IMAGE;
+                bool store = d.len <= MAX_STORED_IMAGE && !priv;   /* private photos stay off the admin site */
                 screen_show_content(sig, x, store ? id : NULL, store ? d.buf : NULL, d.len);
                 if (screen_is(sig)) {
                     netstore_set_str("c_url", url);

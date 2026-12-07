@@ -45,6 +45,10 @@ void cloud_status_now(cJSON *extra);
  * Returns false on timeout. Call before deep sleep. */
 bool cloud_flush(int timeout_ms);
 
+/* The frame's current Firebase ID token (refreshed if it has expired), for
+ * private content requests. Returns false if there is none. */
+bool cloud_id_token(char *out, size_t cap);
+
 /* Frame ID (anonymous UID) once known, else "". */
 const char *cloud_frame_id(void);
 

@@ -15,4 +15,14 @@ config PP_BOARD_XIAO_13IN3E
 
 endchoice
 
+config PP_PRIVATE_CONTENT_URLS
+    string "Content URLs that get the frame's identity"
+    default "https://us-central1-hm-anicolao.cloudfunctions.net/photo"
+    help
+        Space-separated URL prefixes. A content URL starting with one of these
+        (followed by the end, '?' or '/') is private content: the frame sends
+        its Firebase ID token as "Authorization: Bearer", follows no
+        redirects, and never uploads the image to the admin site. The token
+        goes to no other URL.
+
 endmenu
