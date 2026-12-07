@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include "store.h"
 
-#define FW_VERSION "0.3.8-esp8266"
+#define FW_VERSION "0.3.9-esp8266"
 #define MAX_SCAN 16
 
 extern char g_device_id[5];      /* e.g. "9FE0" */
