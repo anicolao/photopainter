@@ -9,6 +9,15 @@
       "size": 565748,
       "version": "0.3.8-esp8266"
     },
+    "photopainter": {
+      "commit": "b7337af9f7daffabf1c280cc4be2c605682f68d8",
+      "dirty": false,
+      "path": "photopainter/0.5.7.bin",
+      "publishedAt": "2026-12-07T20:17:57Z",
+      "sha256": "0ec6839db4bf8cf3b1671ce2aff5fd4b0c366af2aaf3b4f97bce0ccf31bc2bba",
+      "size": 1314816,
+      "version": "0.5.7"
+    },
     "xiao13in3e": {
       "commit": "30b208af2bf71e3bebef43ea4050a4ab96d731a4",
       "dirty": true,
