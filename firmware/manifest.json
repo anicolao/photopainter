@@ -1,5 +1,14 @@
 {
   "boards": {
+    "esp8266-bwr42": {
+      "commit": "30b208af2bf71e3bebef43ea4050a4ab96d731a4",
+      "dirty": true,
+      "path": "esp8266-bwr42/0.3.1-esp8266.bin",
+      "publishedAt": "2026-12-07T16:22:56Z",
+      "sha256": "3f10f79d96daea42a0808f394a2ad7a9968e0864134944f41e1c5d8127d5cf3b",
+      "size": 565284,
+      "version": "0.3.1-esp8266"
+    },
     "xiao13in3e": {
       "commit": "30b208af2bf71e3bebef43ea4050a4ab96d731a4",
       "dirty": true,
