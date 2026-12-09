@@ -36,6 +36,8 @@ static const char *TAG = "ota";
 
 #if CONFIG_PP_BOARD_XIAO_13IN3E
 #define OTA_BOARD "xiao13in3e"
+#elif CONFIG_PP_BOARD_XIAO_5IN65F
+#define OTA_BOARD "xiao5in65f"
 #else
 #define OTA_BOARD "photopainter"
 #endif

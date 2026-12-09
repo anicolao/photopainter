@@ -2,7 +2,7 @@
 # Build, sign and publish a firmware release for over-the-air updates
 # (docs/OTA_DESIGN.md): uploads firmware/<board>/<version>.bin to the admin
 # site's gh-pages branch and makes it the board's version in manifest.json.
-#   tools/release-fw.sh photopainter | xiao13in3e     (inside `nix develop`)
+#   tools/release-fw.sh photopainter | xiao13in3e | xiao5in65f   (inside `nix develop`)
 #   tools/release-fw.sh esp8266-bwr42                 (inside `nix develop .#esp8266`)
 #   tools/release-fw.sh <board> --select <version>    point the board at an already published version
 #   tools/release-fw.sh <board> --image <unsigned.bin> [--if-new]
@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 BOARD="${1:?board}"
 version_of() { sed -n 's/^#define FW_VERSION "\(.*\)"/\1/p' "$1"; }
 case "$BOARD" in
-  photopainter|xiao13in3e) VERSION=$(version_of firmware/main/app.h) ;;
+  photopainter|xiao13in3e|xiao5in65f) VERSION=$(version_of firmware/main/app.h) ;;
   esp8266-bwr42)           VERSION=$(version_of firmware8266/src/app.h) ;;
   *) echo "unknown board $BOARD" >&2; exit 1 ;;
 esac
@@ -52,10 +52,10 @@ if [ -z "$SELECT" ]; then
     photopainter)
       (cd firmware && idf.py build)
       tools/sign-fw.sh esp32 firmware/build/photopainter.bin "$image" ;;
-    xiao13in3e)
-      (cd firmware && idf.py -B build-xiao13in3e -D SDKCONFIG=build-xiao13in3e/sdkconfig \
-        -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.xiao13in3e" build)
-      tools/sign-fw.sh esp32 firmware/build-xiao13in3e/photopainter.bin "$image" ;;
+    xiao13in3e|xiao5in65f)
+      (cd firmware && idf.py -B "build-$BOARD" -D "SDKCONFIG=build-$BOARD/sdkconfig" \
+        -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.$BOARD" build)
+      tools/sign-fw.sh esp32 "firmware/build-$BOARD/photopainter.bin" "$image" ;;
     esp8266-bwr42)
       tools/build8266.sh
       tools/sign-fw.sh esp8266 firmware8266/build/firmware8266.ino.bin "$image" ;;

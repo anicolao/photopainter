@@ -1,0 +1,10 @@
+# Seeed XIAO ESP32S3 (plain or Sense) driving a Waveshare 5.65" e-Paper HAT (F),
+# 600x448 7-colour ACeP. Layered on sdkconfig.defaults; see the README for the
+# build command.
+CONFIG_PP_BOARD_XIAO_5IN65F=y
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-8mb.csv"
+# Battery: 1 M + 1 M divider from the cell's + to ground, midpoint (and 100 nF
+# to ground) on D9
+CONFIG_PP_BATTERY_ADC_GPIO=8
+CONFIG_PP_BATTERY_DIVIDER_X1000=2000

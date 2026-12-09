@@ -50,7 +50,8 @@ tools/flash.sh --restore          # put the stock firmware back
 ```
 
 For the XIAO + 13.3" board, prefix `BOARD=xiao13in3e` (first time:
-`BOARD=xiao13in3e tools/flash.sh --full`).
+`BOARD=xiao13in3e tools/flash.sh --full`); for the XIAO + 5.65" board,
+`BOARD=xiao5in65f`.
 
 Deployed frames update themselves over the air from signed releases: bump
 `FW_VERSION` in a PR and the Firmware workflow publishes it on merge (see
@@ -105,6 +106,35 @@ switched by the HAT's PWR line and held off through deep sleep. Content URLs mus
 D2 (GPIO3) is the microSD chip select on the Sense expansion board, which
 shares D8/D9/D10 with the panel; the firmware drives it high so the card ignores
 the panel's traffic.
+
+**Seeed XIAO ESP32S3 + Waveshare 5.65" e-Paper HAT (F)** (`sdkconfig.defaults.xiao5in65f`):
+600×448 7-colour ACeP (`components/epd/epd_5in65f.c`, the same command
+sequence as the Pi frame's `pi/epd5in65f.py`), same XIAO flash, PSRAM and power
+circuit as above; the plain XIAO ESP32S3 is enough (no Sense board needed).
+The HAT has no power switch: between refreshes the panel controller is in deep
+sleep, with RST held high. Content URLs must serve a 600×448 indexed PNG in the
+ACeP reference colours (the hm chart with `target=acep565`); unlike the Pi frame
+it doesn't fit or dither other images. Wiring:
+
+| HAT | XIAO | GPIO | |
+| --- | --- | --- | --- |
+| VCC | 3V3 | | |
+| GND | GND | | |
+| DIN | D10 | 9 | SPI MOSI |
+| CLK | D8 | 7 | SPI SCK |
+| CS | D5 | 6 | |
+| DC | D4 | 5 | |
+| RST | D3 | 4 | |
+| BUSY | D1 | 2 | high = idle |
+
+Battery: a cell on the XIAO's BAT pads, and a divider to read it: 1 MΩ from
+BAT+ to D9 (GPIO8), 1 MΩ from D9 to GND, and 100 nF (ceramic) from D9 to GND.
+The firmware reads it at each wake (`CONFIG_PP_BATTERY_ADC_GPIO`,
+`CONFIG_PP_BATTERY_DIVIDER_X1000`), reports `batteryMv`/`batteryPercent` and
+shows the battery icon. Without a cell, on USB alone, the reading is whatever
+the charger's output does; set `CONFIG_PP_BATTERY_ADC_GPIO=-1` for a frame
+with no divider. The same divider on D9 works for the 13.3" frame once fitted
+(its defaults leave the reading off).
 
 ## Stock firmware backup
 

@@ -1,6 +1,7 @@
 /* Minimal AXP2101 PMIC support for the PhotoPainter (I2C SDA 47 / SCL 48, addr 0x34).
  * Boards without the PMIC (CONFIG_PP_BOARD_PHOTOPAINTER unset) get stubs that
- * report every reading as unavailable. */
+ * report every reading as unavailable, except the battery voltage and charge
+ * where a divider is fitted (CONFIG_PP_BATTERY_ADC_GPIO). */
 #pragma once
 #include <stdbool.h>
 #include "esp_err.h"

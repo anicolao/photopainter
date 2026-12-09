@@ -111,6 +111,8 @@ static void report_boot(void) {
     cJSON_AddStringToObject(d, "idf", esp_get_idf_version());
 #if CONFIG_PP_BOARD_XIAO_13IN3E
     cJSON_AddStringToObject(d, "board", "XIAO ESP32S3 + 13.3\" e-Paper HAT+ (E)");
+#elif CONFIG_PP_BOARD_XIAO_5IN65F
+    cJSON_AddStringToObject(d, "board", "XIAO ESP32S3 + 5.65\" e-Paper HAT (F)");
 #endif
     cJSON_AddStringToObject(d, "resetReason", reset_reason());
     add_crash(d);
@@ -127,7 +129,7 @@ static void report_boot(void) {
     cJSON *disp = cJSON_AddObjectToObject(d, "display");
     cJSON_AddNumberToObject(disp, "width", EPD_WIDTH);
     cJSON_AddNumberToObject(disp, "height", EPD_HEIGHT);
-    cJSON_AddStringToObject(disp, "palette", "spectra6");
+    cJSON_AddStringToObject(disp, "palette", EPD_PALETTE);
     cloud_event("boot", d);
 }
 

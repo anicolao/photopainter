@@ -210,6 +210,82 @@ bool pmic_charging(void) {
     return rd(REG_STATUS2, &st) == ESP_OK && ((st >> 5) & 0x03) == 0x01;
 }
 
+#elif defined(CONFIG_PP_BATTERY_ADC_GPIO) && CONFIG_PP_BATTERY_ADC_GPIO >= 0
+/* No PMIC; the battery is read through a divider into an ADC1 pin
+ * (CONFIG_PP_BATTERY_ADC_GPIO, ratio CONFIG_PP_BATTERY_DIVIDER_X1000). With
+ * megohm resistors the pin needs a capacitor to ground to be read accurately.
+ * One reading at boot, before Wi-Fi loads the cell. */
+#include "esp_adc/adc_oneshot.h"
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_cali_scheme.h"
+#include "esp_log.h"
+
+static const char *TAG = "battery";
+static int s_mv = -1;
+
+/* Resting Li-ion voltage -> state of charge, roughly (no fuel gauge). */
+static const struct { int mv, pct; } CURVE[] = {
+    { 4150, 100 }, { 4050, 90 }, { 3970, 80 }, { 3900, 70 }, { 3840, 60 }, { 3790, 50 },
+    { 3750, 40 }, { 3710, 30 }, { 3670, 20 }, { 3610, 10 }, { 3500, 5 }, { 3300, 0 },
+};
+
+esp_err_t pmic_init(bool configure) {
+    (void)configure;
+    adc_unit_t unit;
+    adc_channel_t ch;
+    adc_oneshot_unit_handle_t adc = NULL;
+    adc_cali_handle_t cali = NULL;
+    esp_err_t err = adc_oneshot_io_to_channel(CONFIG_PP_BATTERY_ADC_GPIO, &unit, &ch);
+    if (err == ESP_OK && unit != ADC_UNIT_1) err = ESP_ERR_INVALID_ARG;   /* ADC2 is Wi-Fi's */
+    adc_oneshot_unit_init_cfg_t ucfg = { .unit_id = ADC_UNIT_1 };
+    if (err == ESP_OK) err = adc_oneshot_new_unit(&ucfg, &adc);
+    adc_oneshot_chan_cfg_t ccfg = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT };
+    if (err == ESP_OK) err = adc_oneshot_config_channel(adc, ch, &ccfg);
+    adc_cali_curve_fitting_config_t kcfg = { .unit_id = ADC_UNIT_1, .chan = ch, .atten = ADC_ATTEN_DB_12,
+                                             .bitwidth = ADC_BITWIDTH_DEFAULT };
+    if (err == ESP_OK) err = adc_cali_create_scheme_curve_fitting(&kcfg, &cali);
+    int sum = 0, n = 0;
+    for (int i = 0; err == ESP_OK && i < 16; i++) {
+        int raw, mv;
+        if (adc_oneshot_read(adc, ch, &raw) == ESP_OK && adc_cali_raw_to_voltage(cali, raw, &mv) == ESP_OK) {
+            sum += mv;
+            n++;
+        }
+    }
+    if (cali) adc_cali_delete_scheme_curve_fitting(cali);
+    if (adc) adc_oneshot_del_unit(adc);
+    if (err != ESP_OK || !n) {
+        ESP_LOGE(TAG, "can't read GPIO %d: %s", CONFIG_PP_BATTERY_ADC_GPIO, esp_err_to_name(err));
+        return err != ESP_OK ? err : ESP_FAIL;
+    }
+    int mv = (int)((int64_t)sum / n * CONFIG_PP_BATTERY_DIVIDER_X1000 / 1000);
+    /* no cell, or no divider: USB's charger output or a floating pin */
+    s_mv = mv > 2500 && mv < 4500 ? mv : -1;
+    ESP_LOGI(TAG, "battery %d mV (%d%%)", mv, pmic_battery_percent());
+    return ESP_OK;
+}
+
+int pmic_battery_mv(void) { return s_mv; }
+
+int pmic_battery_percent(void) {
+    if (s_mv < 0) return -1;
+    const int n = sizeof(CURVE) / sizeof(CURVE[0]);
+    if (s_mv >= CURVE[0].mv) return 100;
+    for (int i = 1; i < n; i++)
+        if (s_mv >= CURVE[i].mv)   /* between CURVE[i] and CURVE[i-1] */
+            return CURVE[i].pct + (s_mv - CURVE[i].mv) * (CURVE[i - 1].pct - CURVE[i].pct) /
+                                  (CURVE[i - 1].mv - CURVE[i].mv);
+    return 0;
+}
+
+bool pmic_vbus_present(void) { return false; }
+bool pmic_charging(void) { return false; }
+int  pmic_power_on_reason(void) { return -1; }
+int  pmic_power_off_reason(void) { return -1; }
+void pmic_set_state(int state) { (void)state; }
+int  pmic_kept_power(void) { return -1; }
+int  pmic_prev_state(void) { return -1; }
+
 #else  /* no PMIC on this board: nothing to set up, no battery readings */
 
 esp_err_t pmic_init(bool configure) { (void)configure; return ESP_ERR_NOT_SUPPORTED; }

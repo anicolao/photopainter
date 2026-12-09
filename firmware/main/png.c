@@ -16,10 +16,14 @@
 #include "esp_heap_caps.h"
 #include "epd.h"
 
-/* Reference colours: keep in step with hm/functions/src/targets.ts (spectra6). */
+/* Reference colours: keep in step with hm/functions/src/targets.ts (spectra6,
+ * acep565) and functions/src/dither.ts. */
 static const struct { uint8_t code, r, g, b; } PANEL[] = {
     { EPD_BLACK, 0, 0, 0 },      { EPD_WHITE, 255, 255, 255 }, { EPD_YELLOW, 255, 230, 0 },
     { EPD_RED, 200, 0, 0 },      { EPD_BLUE, 0, 40, 200 },     { EPD_GREEN, 0, 140, 40 },
+#if CONFIG_PP_BOARD_XIAO_5IN65F
+    { EPD_ORANGE, 230, 120, 0 },
+#endif
 };
 
 static uint8_t nearest(uint8_t r, uint8_t g, uint8_t b) {

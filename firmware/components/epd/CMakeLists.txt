@@ -1,5 +1,7 @@
 if(CONFIG_PP_BOARD_XIAO_13IN3E)
     set(srcs "epd_13in3e.c")
+elseif(CONFIG_PP_BOARD_XIAO_5IN65F)
+    set(srcs "epd_5in65f.c")
 else()
     set(srcs "epd.c")
 endif()

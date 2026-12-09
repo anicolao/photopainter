@@ -20,6 +20,7 @@ https://anicolao.github.io/photopainter/firmware/
 | --- | --- | --- |
 | `photopainter` | Waveshare ESP32-S3 PhotoPainter (7.3") | ESP-IDF app, signature block appended |
 | `xiao13in3e` | XIAO ESP32S3 + 13.3" HAT+ | ESP-IDF app, signature block appended |
+| `xiao5in65f` | XIAO ESP32S3 + 5.65" HAT (F) | ESP-IDF app, signature block appended |
 | `esp8266-bwr42` | Waveshare ESP8266 driver board (4.2") | Arduino sketch, signature + length appended |
 
 `manifest.json`:

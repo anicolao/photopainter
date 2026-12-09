@@ -39,7 +39,7 @@ on:
       board:
         description: Board to release
         type: choice
-        options: [all, photopainter, xiao13in3e, esp8266-bwr42]
+        options: [all, photopainter, xiao13in3e, xiao5in65f, esp8266-bwr42]
         default: all
       select:
         description: Instead of building, point the board at this published version (one board only)
@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        board: [photopainter, xiao13in3e, esp8266-bwr42]
+        board: [photopainter, xiao13in3e, xiao5in65f, esp8266-bwr42]
     steps:
       - uses: actions/checkout@v4
         if: inputs.board == null || inputs.board == 'all' || inputs.board == matrix.board
@@ -69,10 +69,11 @@ jobs:
             photopainter)
               nix develop -c bash -c 'cd firmware && idf.py build'
               cp firmware/build/photopainter.bin out/ ;;
-            xiao13in3e)
-              nix develop -c bash -c 'cd firmware && idf.py -B build-xiao13in3e -D SDKCONFIG=build-xiao13in3e/sdkconfig \
-                -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.xiao13in3e" build'
-              cp firmware/build-xiao13in3e/photopainter.bin out/ ;;
+            xiao13in3e|xiao5in65f)
+              B=${{ matrix.board }}
+              nix develop -c bash -c "cd firmware && idf.py -B build-$B -D SDKCONFIG=build-$B/sdkconfig \
+                -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.$B' build"
+              cp firmware/build-$B/photopainter.bin out/ ;;
             esp8266-bwr42)
               # nixpkgs runs arduino-cli in a bubblewrap FHS sandbox, which
               # needs the user namespaces Ubuntu 24.04 restricts by default
@@ -127,7 +128,7 @@ jobs:
             run "$BOARD" --select "$SELECT"
             exit 0
           fi
-          for b in photopainter xiao13in3e esp8266-bwr42; do
+          for b in photopainter xiao13in3e xiao5in65f esp8266-bwr42; do
             [ "$BOARD" = all ] || [ "$BOARD" = "$b" ] || continue
             f=$(ls unsigned/unsigned-$b/*.bin)
             if [ "$BOARD" = all ]; then run "$b" --image "$f" --if-new; else run "$b" --image "$f"; fi
