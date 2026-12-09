@@ -11,6 +11,8 @@ export interface FrameConfig {
 	name: string;
 	width: number; // native framebuffer
 	height: number;
+	/** the panel's inks and colour codes (dither.ts PANELS) */
+	panel: 'spectra6' | 'acep7';
 	/** how the frame hangs; portrait on a portrait-native panel needs no rotation */
 	orientation: 'portrait' | 'landscape';
 	tz: string;
@@ -33,6 +35,7 @@ export const FRAMES: Record<string, FrameConfig> = {
 		name: '13.3" Spectra 6 (XIAO)',
 		width: 1200,
 		height: 1600,
+		panel: 'spectra6',
 		orientation: 'portrait',
 		tz: 'America/Toronto',
 		periodMs: 3 * 3600 * 1000,

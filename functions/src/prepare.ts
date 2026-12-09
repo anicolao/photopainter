@@ -1,11 +1,16 @@
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { AlbumItem } from './album.js';
 import type { FrameConfig } from './config.js';
-import { dither, enhance, NATIVE_CODE } from './dither.js';
-import { encodeSpectra6Png } from './png.js';
+import { DEFAULTS, dither, enhance, PANELS } from './dither.js';
+import { encodeIndexedPng } from './png.js';
 
-/** Largest PNG the frame accepts (its download buffer is 1200*1600/2 + 64 KB). */
-export const MAX_PNG = 950 * 1024;
+/**
+ * Largest PNG to send a frame: its download buffer is the larger of
+ * w*h/2 + 64 KB and 512 KB (firmware content.c), less some margin.
+ */
+export function maxPng(frame: Pick<FrameConfig, 'width' | 'height'>): number {
+	return Math.max((frame.width * frame.height) / 2 + 64 * 1024, 512 * 1024) - 50 * 1024;
+}
 
 export class FetchError extends Error {
 	constructor(public status: number) {
@@ -64,8 +69,9 @@ export async function preparePhoto(item: AlbumItem, frame: FrameConfig, f: typeo
 		rgb[i * 3 + 2] = rgba[i * 4 + 2];
 	}
 	enhance(rgb, W, H);
-	const ink = dither(rgb, W, H, 3);
-	let codes: Uint8Array = ink.map((k) => NATIVE_CODE[k]);
+	const panel = PANELS[frame.panel];
+	const ink = dither(rgb, W, H, 3, { ...DEFAULTS, measured: panel.measured });
+	let codes: Uint8Array = ink.map((k) => panel.code[k]);
 	if (rotate) codes = rotateCW(codes, W, H);
-	return encodeSpectra6Png(codes, frame.width, frame.height);
+	return encodeIndexedPng(codes, frame.width, frame.height, panel.reference);
 }

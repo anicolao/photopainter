@@ -19,7 +19,9 @@ admin-site placeholder). Where the build differs from the proposal below, the
   - `state/<frameId>.json`: the frame's rotation state;
   - `png/<frameId>/<sha256(item)[:16]>-v<prep>.png`: prepared images.
 - **Configuration:** per-frame settings are in `functions/src/config.ts`, not a
-  bucket object. The 13.3" frame is set up as portrait, full bleed (crop),
+  bucket object. `panel` picks the inks and colour codes (`dither.ts`
+  `PANELS`): `spectra6`, or `acep7` for the 5.65" ACeP frame, whose ink
+  appearance is Pimoroni's palette for that panel until it is scanned. The 13.3" frame is set up as portrait, full bleed (crop),
   America/Toronto, 3 h per photo, newest 30, 07:00–22:00.
 - **Old photos:** every 100th photo shown is an old one. It must have been
   taken at least ~10 months ago, and the choice is the one taken nearest to

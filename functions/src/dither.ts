@@ -1,5 +1,5 @@
 /**
- * Photo -> Spectra 6 ink indices, ported from framephotos/tools/dither.py
+ * Photo -> panel ink indices (Spectra 6, or ACeP 7-colour), ported from framephotos/tools/dither.py
  * (the defaults chosen there by eye on both panels, December 2026):
  * unsharp mask, contrast 1.1, saturation 1.5, then Floyd-Steinberg in
  * gamma-encoded values against the panel's measured inks, midtones lifted
@@ -7,20 +7,48 @@
  * panel's white, balanced colour weights, and error clamped to the inks' range.
  */
 
+type RGB = [number, number, number];
+
 export const INKS = ['black', 'white', 'yellow', 'red', 'blue', 'green'] as const;
 /** sRGB of each ink, measured from 200 dpi scans of the 13.3" panel; order as INKS */
-export const MEASURED_133: [number, number, number][] = [
+export const MEASURED_133: RGB[] = [
 	[17, 7, 43], [141, 157, 147], [168, 165, 24], [90, 6, 47], [28, 53, 114], [51, 69, 62]
 ];
 /** the panel's own colour code for each ink (code 4 is unused) */
 export const NATIVE_CODE = [0, 1, 2, 3, 5, 6];
 /** reference colours the firmware maps exactly, by native code */
-export const REFERENCE: Record<number, [number, number, number]> = {
+export const REFERENCE: Record<number, RGB> = {
 	0: [0, 0, 0], 1: [255, 255, 255], 2: [255, 230, 0], 3: [200, 0, 0], 5: [0, 40, 200], 6: [0, 140, 40]
 };
 
+/** A panel's inks: what they look like, and how the firmware names them. */
+export interface Panel {
+	/** sRGB of each ink, as it appears on the panel (black first, white second) */
+	measured: RGB[];
+	/** the panel's colour code for each ink, order as measured */
+	code: number[];
+	/** reference colour per code: the PNG palette, which the firmware maps exactly */
+	reference: Record<number, RGB>;
+}
+
+export const PANELS: Record<'spectra6' | 'acep7', Panel> = {
+	// Spectra 6 (13.3" and 7.3"): inks as INKS
+	spectra6: { measured: MEASURED_133, code: NATIVE_CODE, reference: REFERENCE },
+	// ACeP 7-colour (Waveshare 5.65" (F)): black, white, green, blue, red,
+	// yellow, orange = codes 0..6. Appearance from Pimoroni's "saturated"
+	// palette for this panel (Inky Impression 5.7") until it is scanned like
+	// the 13.3"; reference colours as hm's acep565 target and the firmware.
+	acep7: {
+		measured: [[57, 48, 57], [255, 255, 255], [58, 91, 70], [61, 59, 94], [156, 72, 75], [208, 190, 71], [177, 106, 73]],
+		code: [0, 1, 2, 3, 4, 5, 6],
+		reference: {
+			0: [0, 0, 0], 1: [255, 255, 255], 2: [0, 140, 40], 3: [0, 40, 200], 4: [200, 0, 0], 5: [255, 230, 0], 6: [230, 120, 0]
+		}
+	}
+};
+
 export interface DitherOptions {
-	measured: [number, number, number][];
+	measured: RGB[];
 	gamma: number;
 	neutral: number;
 	weights: [number, number, number];
