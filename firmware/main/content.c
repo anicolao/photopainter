@@ -140,6 +140,8 @@ static bool is_private(const char *url) {
     return false;
 }
 
+static void set_header(void *c, const char *k, const char *v) { esp_http_client_set_header(c, k, v); }
+
 /* Fetch and show; returns seconds until the next fetch is due. */
 static int fetch_and_show(const char *url) {
     download_t d = { .wake_in = -1 };
@@ -156,8 +158,9 @@ static int fetch_and_show(const char *url) {
                 strcmp(stored_url, url) == 0 && netstore_get_str("c_etag", etag, sizeof(etag)) && etag[0];
     free(stored_url);
 
-    /* private content: the frame proves who it is, and nothing is passed on */
-    bool priv = is_private(url);
+    /* private content (listed, or from a site the owner gave secrets to): the
+     * frame proves who it is, sends its secrets, and nothing is passed on */
+    bool priv = is_private(url) || cloud_has_secrets(url);
     char *auth = NULL;
     if (priv) {
         auth = malloc(2048 + 8);
@@ -181,6 +184,7 @@ static int fetch_and_show(const char *url) {
     if (!c) { free(auth); heap_caps_free(d.buf); return ERROR_WAIT_S; }
     if (cond) esp_http_client_set_header(c, "If-None-Match", etag);
     if (auth) esp_http_client_set_header(c, "Authorization", auth);
+    if (priv) cloud_secret_headers(url, set_header, c);
     esp_err_t err = esp_http_client_perform(c);
     int status = err == ESP_OK ? esp_http_client_get_status_code(c) : -1;
     esp_http_client_cleanup(c);
@@ -241,7 +245,15 @@ static int fetch_and_show(const char *url) {
 }
 
 /* One content step; returns seconds until the next one is due. */
+/* The Connected screen, with the claim code while the frame has no owner. */
+static void connected(void) {
+    char code[7];
+    screen_connected(s_ssid, s_ip, cloud_claim_code(code) ? code : NULL);
+}
+
 static int step(void) {
+    /* the owner's secrets and requests first: a reset ends here */
+    if (cloud_sync_commands()) cloud_factory_reset();
     char *url = malloc(MAX_URL + 1);
     int wait = HEARTBEAT_S;
     int r = url ? cloud_content_url(url, MAX_URL + 1) : -1;
@@ -253,13 +265,13 @@ static int step(void) {
     }
     if (r > 0 && url[0]) {
         wait = fetch_and_show(url);
-        if (!screen_shows_content()) screen_connected(s_ssid, s_ip);
+        if (!screen_shows_content()) connected();
     } else if (r >= 0) {
         ESP_LOGI(TAG, "no content URL set");
-        screen_connected(s_ssid, s_ip);   /* no-op if already showing */
+        connected();   /* no-op if already showing */
     } else {
         wait = MIN_WAIT_S;   /* couldn't ask; keep whatever is on the panel */
-        if (!screen_shows_content()) screen_connected(s_ssid, s_ip);
+        if (!screen_shows_content()) connected();
     }
     free(url);
     if (wait < MIN_WAIT_S) wait = MIN_WAIT_S;

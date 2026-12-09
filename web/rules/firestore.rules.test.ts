@@ -107,3 +107,74 @@ describe('telemetry', () => {
 		await assertFails(setDoc(doc(db('admin'), 'telemetry/t3'), userEvent('admin', 'frameA', 'renamed', { name: 'x' })));
 	});
 });
+
+describe('ownership', () => {
+	const google = (uid: string) => env.authenticatedContext(uid, { firebase: { sign_in_provider: 'google.com' } }).firestore();
+	const sha256 = async (s: string) => Bytes.fromUint8Array(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))));
+	const offer = async (frameId: string, code: string, hours = 24) => ({
+		codeHash: await sha256(`${frameId}:${code}`),
+		expiresAt: Timestamp.fromMillis(Date.now() + hours * 3600 * 1000)
+	});
+	const claim = (code: string) => ({ owner: 'alice', claimedAt: serverTimestamp(), code });
+	const claimed = async (frameId = 'frameA') => {
+		await env.withSecurityRulesDisabled(async (c) => {
+			await setDoc(doc(c.firestore(), `owners/${frameId}`), { owner: 'alice', claimedAt: Timestamp.now(), code: 'QWERTY' });
+		});
+	};
+	const secret = { origin: 'https://photos.example.com', name: 'album', epk: 'B'.repeat(88), iv: 'A'.repeat(16), ct: 'C'.repeat(40) };
+
+	it('lets only the frame itself offer a claim, with a hash and a near expiry', async () => {
+		await assertSucceeds(setDoc(doc(db('frameA'), 'claimOffers/frameA'), await offer('frameA', 'QWERTY')));
+		await assertFails(setDoc(doc(db('frameB'), 'claimOffers/frameA'), await offer('frameA', 'QWERTY')));
+		await assertFails(setDoc(doc(db('frameA'), 'claimOffers/frameA'), await offer('frameA', 'QWERTY', 48)));
+		await assertFails(setDoc(doc(db('frameA'), 'claimOffers/frameA'), { ...(await offer('frameA', 'QWERTY')), code: 'QWERTY' }));
+		await assertFails(getDoc(doc(google('alice'), 'claimOffers/frameA')));
+	});
+	it('lets a Google user claim with the code from the panel', async () => {
+		await setDoc(doc(db('frameA'), 'claimOffers/frameA'), await offer('frameA', 'QWERTY'));
+		await assertFails(setDoc(doc(google('alice'), 'owners/frameA'), claim('ASDFGH')));
+		await assertFails(setDoc(doc(db('alice'), 'owners/frameA'), claim('QWERTY')));   // anonymous
+		await assertSucceeds(setDoc(doc(google('alice'), 'owners/frameA'), claim('QWERTY')));
+		await assertSucceeds(getDoc(doc(google('alice'), 'owners/frameA')));
+		await assertSucceeds(getDoc(doc(db('frameA'), 'owners/frameA')));
+		await assertFails(getDoc(doc(google('bob'), 'owners/frameA')));
+	});
+	it("doesn't let a claimed frame be claimed again or changed", async () => {
+		await setDoc(doc(db('frameA'), 'claimOffers/frameA'), await offer('frameA', 'QWERTY'));
+		await assertSucceeds(setDoc(doc(google('alice'), 'owners/frameA'), claim('QWERTY')));
+		await assertFails(setDoc(doc(google('bob'), 'owners/frameA'), { ...claim('QWERTY'), owner: 'bob' }));
+		await assertFails(updateDoc(doc(google('alice'), 'owners/frameA'), { code: 'ZZZZZZ' }));
+		await assertFails(deleteDoc(doc(google('bob'), 'owners/frameA')));
+		await assertSucceeds(deleteDoc(doc(google('alice'), 'owners/frameA')));
+	});
+	it('rejects an expired offer', async () => {
+		await env.withSecurityRulesDisabled(async (c) => {
+			await setDoc(doc(c.firestore(), 'claimOffers/frameA'), { ...(await offer('frameA', 'QWERTY')), expiresAt: Timestamp.fromMillis(Date.now() - 1000) });
+		});
+		await assertFails(setDoc(doc(google('alice'), 'owners/frameA'), claim('QWERTY')));
+	});
+	it('lets only the owner set secrets or factory-reset the frame', async () => {
+		await claimed();
+		const as = (uid: string) => ({ ...userEvent(uid, 'frameA', 'secretSet', secret) });
+		await assertSucceeds(setDoc(doc(google('alice'), 'events/s1'), as('alice')));
+		await assertFails(setDoc(doc(google('bob'), 'events/s2'), as('bob')));
+		await assertFails(setDoc(doc(db('alice'), 'events/s3'), as('alice')));   // not signed in with Google
+		await assertSucceeds(setDoc(doc(google('alice'), 'events/r1'), userEvent('alice', 'frameA', 'factoryReset', {})));
+		await assertFails(setDoc(doc(google('bob'), 'events/r2'), userEvent('bob', 'frameA', 'factoryReset', {})));
+		await assertSucceeds(setDoc(doc(google('alice'), 'events/d1'), userEvent('alice', 'frameA', 'secretDeleted', { origin: secret.origin, name: 'album' })));
+	});
+	it('validates secrets', async () => {
+		await claimed();
+		const bad = (data: object) => setDoc(doc(google('alice'), `events/${Math.random()}`), userEvent('alice', 'frameA', 'secretSet', { ...secret, ...data }));
+		await assertFails(bad({ origin: 'https://photos.example.com/path' }));
+		await assertFails(bad({ origin: 'http://photos.example.com' }));
+		await assertFails(bad({ name: 'Album!' }));
+		await assertFails(bad({ value: 'plaintext' }));
+		await assertFails(setDoc(doc(google('alice'), 'events/x'), userEvent('alice', 'frameB', 'secretSet', secret)));   // unowned frame
+	});
+	it('accepts the frame reporting secrets it could not use and a reset it carried out', async () => {
+		await assertSucceeds(setDoc(doc(db('frameA'), 'events/f1'), frameEvent('frameA', 'secretFailed', { origin: secret.origin, name: 'album', error: 'decrypt failed' })));
+		await assertSucceeds(setDoc(doc(db('frameA'), 'events/f2'), frameEvent('frameA', 'factoryResetDone', {})));
+		await assertFails(setDoc(doc(db('frameA'), 'events/f3'), frameEvent('frameA', 'factoryResetDone', { why: 'x' })));
+	});
+});

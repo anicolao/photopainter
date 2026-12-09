@@ -15,13 +15,12 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "mbedtls/base64.h"
+#include "cloud_priv.h"
 
 static const char *TAG = "cloud";
 
 /* Public Firebase web configuration (no secrets; access is enforced by rules). */
-#define PROJECT_ID "photopainter-anicolao"
 #define API_KEY    "AIzaSyDNwiD3g0Nah8VMgAiq76GadJAKWvwiVQ4"
-#define DOCS       "projects/" PROJECT_ID "/databases/(default)/documents"
 #define COMMIT_URL "https://firestore.googleapis.com/v1/" DOCS ":commit"
 #define QUERY_URL  "https://firestore.googleapis.com/v1/" DOCS ":runQuery"
 #define SIGNUP_URL "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" API_KEY
@@ -55,6 +54,7 @@ static int s_log_budget = LOG_BUDGET_PER_MIN;
 static int64_t s_log_window_us;
 static vprintf_like_t s_orig_vprintf;
 static void load_identity(void);
+static bool authenticate(void);
 
 static void rand_hex(char *out, int bytes) {
     for (int i = 0; i < bytes; i++) snprintf(out + 2 * i, 3, "%02x", (unsigned)(esp_random() & 0xff));
@@ -179,29 +179,50 @@ static esp_err_t on_http(esp_http_client_event_t *e) {
     return ESP_OK;
 }
 
-/* POST and collect the response; returns HTTP status or -1 on transport error. */
-static int post(const char *url, const char *ctype, const char *bearer, const char *body, char *resp, size_t cap) {
+/* Send a request and collect the response; returns HTTP status or -1 on transport error. */
+static int http(esp_http_client_method_t method, const char *url, const char *ctype, const char *bearer,
+                const char *body, char *resp, size_t cap) {
     body_t b = { resp, 0, cap };
     resp[0] = 0;
     esp_http_client_config_t cfg = {
-        .url = url, .method = HTTP_METHOD_POST, .timeout_ms = 20000,
+        .url = url, .method = method, .timeout_ms = 20000,
         .crt_bundle_attach = esp_crt_bundle_attach, .event_handler = on_http, .user_data = &b,
         .buffer_size_tx = 2048,
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (!c) return -1;
-    esp_http_client_set_header(c, "Content-Type", ctype);
+    if (ctype) esp_http_client_set_header(c, "Content-Type", ctype);
     char auth[1200];
     if (bearer) {
         snprintf(auth, sizeof(auth), "Bearer %s", bearer);
         esp_http_client_set_header(c, "Authorization", auth);
     }
-    esp_http_client_set_post_field(c, body, strlen(body));
+    if (body) esp_http_client_set_post_field(c, body, strlen(body));
     esp_err_t err = esp_http_client_perform(c);
     int status = err == ESP_OK ? esp_http_client_get_status_code(c) : -1;
-    if (err != ESP_OK) ESP_LOGD(TAG, "POST failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) ESP_LOGD(TAG, "request failed: %s", esp_err_to_name(err));
     esp_http_client_cleanup(c);
     return status;
+}
+
+static int post(const char *url, const char *ctype, const char *bearer, const char *body, char *resp, size_t cap) {
+    return http(HTTP_METHOD_POST, url, ctype, bearer, body, resp, cap);
+}
+
+int cloud_rest(const char *method, const char *url, const char *body, char *resp, size_t cap) {
+    resp[0] = 0;
+    if (!s_auth) return -1;
+    esp_http_client_method_t m = !strcmp(method, "GET") ? HTTP_METHOD_GET
+                               : !strcmp(method, "PATCH") ? HTTP_METHOD_PATCH
+                               : !strcmp(method, "DELETE") ? HTTP_METHOD_DELETE : HTTP_METHOD_POST;
+    xSemaphoreTake(s_auth, portMAX_DELAY);
+    int st = -1;
+    if (authenticate()) {
+        st = http(m, url, body ? "application/json" : NULL, s_id_token, body, resp, cap);
+        if (st == 401) s_token_expiry_us = 0;
+    }
+    xSemaphoreGive(s_auth);
+    return st;
 }
 
 /* ----------------------------------------------------------------- auth */
@@ -297,7 +318,7 @@ bool cloud_id_token(char *out, size_t cap) {
 
 /* ----------------------------------------------------- Firestore encoding */
 
-static cJSON *fs_value(const cJSON *v) {
+cJSON *cloud_fs_value(const cJSON *v) {
     cJSON *o = cJSON_CreateObject();
     if (cJSON_IsBool(v)) cJSON_AddBoolToObject(o, "booleanValue", cJSON_IsTrue(v));
     else if (cJSON_IsNumber(v)) {
@@ -310,13 +331,13 @@ static cJSON *fs_value(const cJSON *v) {
     else if (cJSON_IsArray(v)) {
         cJSON *vals = cJSON_CreateArray();
         const cJSON *e;
-        cJSON_ArrayForEach(e, v) cJSON_AddItemToArray(vals, fs_value(e));
+        cJSON_ArrayForEach(e, v) cJSON_AddItemToArray(vals, cloud_fs_value(e));
         cJSON *arr = cJSON_AddObjectToObject(o, "arrayValue");
         cJSON_AddItemToObject(arr, "values", vals);
     } else if (cJSON_IsObject(v)) {
         cJSON *fields = cJSON_CreateObject();
         const cJSON *e;
-        cJSON_ArrayForEach(e, v) cJSON_AddItemToObject(fields, e->string, fs_value(e));
+        cJSON_ArrayForEach(e, v) cJSON_AddItemToObject(fields, e->string, cloud_fs_value(e));
         cJSON *m = cJSON_AddObjectToObject(o, "mapValue");
         cJSON_AddItemToObject(m, "fields", fields);
     } else cJSON_AddNullToObject(o, "nullValue");
@@ -324,7 +345,7 @@ static cJSON *fs_value(const cJSON *v) {
 }
 
 static void add_fs(cJSON *fields, const char *k, cJSON *plain) {
-    cJSON_AddItemToObject(fields, k, fs_value(plain));
+    cJSON_AddItemToObject(fields, k, cloud_fs_value(plain));
     cJSON_Delete(plain);
 }
 
@@ -414,7 +435,7 @@ static send_result_t send_item(const item_t *it) {
 
 /* ------------------------------------------------------------ queries */
 
-static cJSON *field_filter(const char *field, const char *value) {
+cJSON *cloud_field_filter(const char *field, const char *value) {
     cJSON *f = cJSON_CreateObject();
     cJSON *ff = cJSON_AddObjectToObject(f, "fieldFilter");
     cJSON_AddStringToObject(cJSON_AddObjectToObject(ff, "field"), "fieldPath", field);
@@ -439,8 +460,8 @@ int cloud_content_url(char *out, size_t cap) {
     cJSON *cf = cJSON_AddObjectToObject(cJSON_AddObjectToObject(q, "where"), "compositeFilter");
     cJSON_AddStringToObject(cf, "op", "AND");
     cJSON *filters = cJSON_AddArrayToObject(cf, "filters");
-    cJSON_AddItemToArray(filters, field_filter("frameId", s_uid));
-    cJSON_AddItemToArray(filters, field_filter("type", "contentUrlSet"));
+    cJSON_AddItemToArray(filters, cloud_field_filter("frameId", s_uid));
+    cJSON_AddItemToArray(filters, cloud_field_filter("type", "contentUrlSet"));
     cJSON *ob = cJSON_CreateObject();
     cJSON_AddStringToObject(cJSON_AddObjectToObject(ob, "field"), "fieldPath", "receivedAt");
     cJSON_AddStringToObject(ob, "direction", "DESCENDING");

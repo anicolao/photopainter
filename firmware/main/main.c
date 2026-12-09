@@ -142,6 +142,9 @@ static void report_wifi(const char *ssid, const char *ip, int64_t connect_us) {
     cJSON_AddNumberToObject(d, "channel", ap.primary);
     cJSON_AddStringToObject(d, "ip", ip);
     cJSON_AddNumberToObject(d, "connectMs", (double)(connect_us / 1000));
+    /* for the owner to encrypt secrets to (made now: the RNG needs the radio on) */
+    const char *key = cloud_enc_key();
+    if (key[0]) cJSON_AddStringToObject(d, "encKey", key);
     cloud_event("wifiConnected", d);
 }
 

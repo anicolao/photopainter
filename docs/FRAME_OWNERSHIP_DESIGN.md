@@ -37,9 +37,11 @@ The components keep their jobs:
   really own anything.
 - **Frames** keep their Firebase anonymous identities (photopainter-anicolao).
   A frame's ID (its anonymous UID) is its registry ID, as now.
-- **Frame encryption key**: on first boot (and after a factory reset) a frame
-  generates a P-256 key pair. The private key stays in NVS. The public key is
-  in every `boot` event (`data.encKey`, uncompressed point, base64).
+- **Frame encryption key**: on first connecting (and after a factory reset) a
+  frame generates a P-256 key pair; it waits for Wi-Fi because the ESP32's
+  random numbers need the radio on. The private key stays in NVS. The public
+  key is in every `wifiConnected` event (`data.encKey`, uncompressed point,
+  base64).
 
 ## Claiming
 
@@ -51,8 +53,9 @@ The components keep their jobs:
 2. The frame shows the code on its **Connected** screen, as text and as a QR
    code of `https://anicolao.github.io/photopainter/claim#f=<frameId>&c=<code>`.
    The part after `#` never leaves the browser. Seeing the panel is the proof
-   of ownership. The frame's local web page shows the same link, for frames
-   that already show content.
+   of ownership. A frame only offers itself while it shows the Connected
+   screen (no content URL yet); frames already showing content are claimed
+   during migration (below).
 3. The owner opens the link, signs in with Google, and the site creates
    `owners/{frameId} = { owner: <uid>, claimedAt, code }`. The rules allow this
    only if no owner exists, `hashing.sha256("<frameId>:<code>")` matches the
@@ -169,10 +172,10 @@ match /images/{id}           { read: any signed-in owner; create: as now }
    nothing is locked yet.
 2. Admin site with Google sign-in, claim page, frame list from `owners`,
    secrets and factory reset.
-3. Claim the existing frames: each shows its link on its local web page (and
-   on the Connected screen if it's showing that). Alternatively, a one-time
-   script with your own credentials writes `owners/` documents for them
-   directly.
+3. Claim the existing frames: a one-time script with your own credentials
+   writes `owners/` documents for them directly (a frame showing content
+   doesn't display a claim code). Clearing a frame's content URL would also
+   bring up its Connected screen with a code.
 4. Set Sienna's album secret from the admin site; check the frame sends it
    (photo function logs a hash).
 5. Deploy the photo function reading the header (falling back to

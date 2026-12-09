@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include "esp_wifi_types.h"
 
-#define FW_VERSION "0.5.8"
+#define FW_VERSION "0.5.9"
 #define MAX_SAVED 8
 #define MAX_SCAN  20
 
@@ -64,7 +64,8 @@ typedef struct {
 } setup_info_t;
 
 void screen_setup(const setup_info_t *info);
-void screen_connected(const char *ssid, const char *ip);
+/* claim: the frame's claim code while it has no owner, else NULL or "" */
+void screen_connected(const char *ssid, const char *ip, const char *claim);
 /* Does the panel show exactly this screen (signature), or any fetched content? */
 bool screen_is(const char *sig);
 bool screen_shows_content(void);

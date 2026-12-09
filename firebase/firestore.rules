@@ -47,6 +47,32 @@ service cloud.firestore {
                              'clientTime', 'data']);
     }
 
+    // Frame ownership (docs/FRAME_OWNERSHIP_DESIGN.md). Owners sign in with
+    // Google; frames are anonymous users whose UID is the frame ID.
+    function google() {
+      return signedIn() && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function ownerDoc(frameId) {
+      return /databases/$(database)/documents/owners/$(frameId);
+    }
+    function isOwner(frameId) {
+      return google() && exists(ownerDoc(frameId)) && get(ownerDoc(frameId)).data.owner == request.auth.uid;
+    }
+
+    // Owner-only user events: secrets for the frame (encrypted to its key) and factory reset.
+    function validOwnerEvent(d) {
+      return isOwner(d.frameId)
+        && ((d.type == 'secretSet'
+               && d.data.keys().hasOnly(['origin', 'name', 'epk', 'iv', 'ct'])
+               && str(d.data.origin, 9, 256) && d.data.origin.matches('https://[^/?#]+')
+               && str(d.data.name, 1, 32) && d.data.name.matches('[a-z0-9-]+')
+               && str(d.data.epk, 80, 100) && str(d.data.iv, 12, 24) && str(d.data.ct, 20, 4096))
+         || (d.type == 'secretDeleted'
+               && d.data.keys().hasOnly(['origin', 'name'])
+               && str(d.data.origin, 9, 256) && str(d.data.name, 1, 32))
+         || (d.type == 'factoryReset' && d.data.keys().size() == 0));
+    }
+
     function validUserEvent(d) {
       return (d.type == 'renamed'
                 && d.data.keys().hasOnly(['name']) && str(d.data.name, 1, 64))
@@ -71,7 +97,12 @@ service cloud.firestore {
                 && str(d.data.from, 1, 32) && str(d.data.to, 1, 32) && d.data.ok is bool)
           || (d.type == 'firmwareRollback'
                 && d.data.keys().hasOnly(['failed', 'running'])
-                && str(d.data.failed, 1, 32) && str(d.data.running, 1, 32));
+                && str(d.data.failed, 1, 32) && str(d.data.running, 1, 32))
+          // ownership: secrets the frame couldn't use, and a reset it carried out
+          || (d.type == 'secretFailed'
+                && d.data.keys().hasOnly(['origin', 'name', 'error'])
+                && str(d.data.origin, 0, 256) && str(d.data.name, 0, 32) && str(d.data.error, 0, 128))
+          || (d.type == 'factoryResetDone' && d.data.keys().size() == 0);
     }
 
     function validTelemetry(d) {
@@ -87,7 +118,8 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create: if signedIn() && common(request.resource.data)
         && ((fromFrame(request.resource.data) && validFrameEvent(request.resource.data))
-            || (fromUser(request.resource.data) && validUserEvent(request.resource.data)));
+            || (fromUser(request.resource.data)
+                && (validUserEvent(request.resource.data) || validOwnerEvent(request.resource.data))));
       allow update, delete: if false;
     }
 
@@ -101,6 +133,38 @@ service cloud.firestore {
       // rewriting identical bytes (a frame retrying its commit) is allowed; changing them is not
       allow update: if signedIn() && request.resource.data == resource.data;
       allow delete: if false;
+    }
+
+    // A frame offers itself for claiming with the hash of the code on its panel.
+    match /claimOffers/{frameId} {
+      function validOffer(d) {
+        return d.keys().hasOnly(['codeHash', 'expiresAt'])
+          && d.codeHash is bytes && d.codeHash.size() == 32
+          && d.expiresAt is timestamp && d.expiresAt <= request.time + duration.value(25, 'h');
+      }
+      allow read, delete: if request.auth != null && request.auth.uid == frameId;
+      allow create, update: if request.auth != null && request.auth.uid == frameId
+        && validOffer(request.resource.data);
+    }
+
+    // Who owns a frame: created by a claim with the code from the frame's panel;
+    // deleted by the owner (giving the frame up). Never changed.
+    match /owners/{frameId} {
+      function validClaim(d) {
+        let offer = get(/databases/$(database)/documents/claimOffers/$(frameId)).data;
+        return d.keys().hasOnly(['owner', 'claimedAt', 'code'])
+          && d.owner == request.auth.uid
+          && d.claimedAt == request.time
+          && str(d.code, 6, 6) && d.code.matches('[A-Z]{6}')
+          && exists(/databases/$(database)/documents/claimOffers/$(frameId))
+          && request.time < offer.expiresAt
+          && hashing.sha256(frameId + ':' + d.code) == offer.codeHash;
+      }
+      allow read: if request.auth != null
+        && (request.auth.uid == frameId || request.auth.uid == resource.data.owner);
+      allow create: if google() && validClaim(request.resource.data);
+      allow delete: if google() && request.auth.uid == resource.data.owner;
+      allow update: if false;
     }
 
     match /telemetry/{eventId} {
