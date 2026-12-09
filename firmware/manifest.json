@@ -26,6 +26,15 @@
       "sha256": "baadf01b7a9031f655a97af4408266a0bca8c897934ed8030d518061a275b6a2",
       "size": 1249280,
       "version": "0.5.8"
+    },
+    "xiao5in65f": {
+      "commit": "5c538010cafb950d4ac5c9a2a9d5a8672bdabb24",
+      "dirty": false,
+      "path": "xiao5in65f/0.5.8.bin",
+      "publishedAt": "2026-12-09T16:06:28Z",
+      "sha256": "6c720665d70d70f3faf87a04af4132bc89c19f365d46d7bffa17f35b617d20c9",
+      "size": 1249280,
+      "version": "0.5.8"
     }
   },
   "v": 1
