@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include "esp_wifi_types.h"
 
-#define FW_VERSION "0.5.7"
+#define FW_VERSION "0.5.8"
 #define MAX_SAVED 8
 #define MAX_SCAN  20
 
