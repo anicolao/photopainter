@@ -245,6 +245,12 @@ static int step(void) {
     char *url = malloc(MAX_URL + 1);
     int wait = HEARTBEAT_S;
     int r = url ? cloud_content_url(url, MAX_URL + 1) : -1;
+    if (r < 0 && url && netstore_get_str("c_url", url, MAX_URL + 1) && url[0]) {
+        /* Firestore unreachable (or over quota): keep following the URL we
+         * last showed; a change made meanwhile is picked up once it answers */
+        ESP_LOGW(TAG, "content URL lookup failed; using the last one shown");
+        r = 1;
+    }
     if (r > 0 && url[0]) {
         wait = fetch_and_show(url);
         if (!screen_shows_content()) screen_connected(s_ssid, s_ip);

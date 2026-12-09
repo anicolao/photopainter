@@ -181,6 +181,11 @@ void app_main(void) {
     wifi_mgr_init();
     if (woke) s_wakes++;
     else { s_wakes = 0; s_missed = 0; s_missed_why[0] = 0; report_boot(); }
+    /* After a power cycle or reset (not our own restart, e.g. after an
+     * update) don't trust the record of what the panel shows: the reset may
+     * have cut a refresh short, or the panel may have been reconnected (a
+     * refresh with the ribbon reversed still "succeeds"). Redraw instead. */
+    if (!woke && esp_reset_reason() != ESP_RST_SW) netstore_set_str("last_screen", "");
     ota_boot();
 
     static saved_net_t saved[MAX_SAVED];
