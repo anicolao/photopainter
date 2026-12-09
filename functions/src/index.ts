@@ -21,7 +21,7 @@ import { defineSecret } from 'firebase-functions/params';
 import { onSchedule } from 'firebase-functions/scheduler';
 import { readAlbum, type AlbumItem } from './album.js';
 import { BUCKET_LOCATION, BUCKET_SUFFIX, FRAMES, PHOTOS_PROJECT, PREP_VERSION } from './config.js';
-import { FetchError, MAX_PNG, preparePhoto } from './prepare.js';
+import { FetchError, maxPng, preparePhoto } from './prepare.js';
 import { choose, type RotationState } from './select.js';
 
 const ALBUM_URL = defineSecret('GPHOTOS_ALBUM_URL');
@@ -149,7 +149,7 @@ async function photoPng(frameId: string, item: AlbumItem, link: string): Promise
 		if (!fresh) return null;
 		png = await preparePhoto(fresh, FRAMES[frameId]);
 	}
-	if (png.length > MAX_PNG) {
+	if (png.length > maxPng(FRAMES[frameId])) {
 		logger.warn('prepared photo too large for the frame', { item: hashId(item.id), bytes: png.length });
 		return null;
 	}

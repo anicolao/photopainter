@@ -13,13 +13,15 @@ function chunk(type: string, data: Buffer): Buffer {
 }
 
 /**
- * 4-bit indexed PNG whose palette entry N is Spectra 6 native colour code N in
- * the firmware's reference colours, so a decoder's index is the panel colour.
- * No metadata chunks: the image carries nothing but pixels.
+ * 4-bit indexed PNG whose palette entry N is the panel's colour code N in the
+ * firmware's reference colours (`reference`), so a decoder's index is the panel
+ * colour; unused codes are white. No metadata chunks: the image carries
+ * nothing but pixels.
  */
-export function encodeSpectra6Png(codes: Uint8Array, w: number, h: number): Buffer {
-	const plte = Buffer.alloc(7 * 3, 255); // code 4 is unused: white
-	for (const [code, rgb] of Object.entries(REFERENCE)) plte.set(rgb, Number(code) * 3);
+export function encodeIndexedPng(codes: Uint8Array, w: number, h: number, reference: Record<number, [number, number, number]>): Buffer {
+	const n = Math.max(...Object.keys(reference).map(Number)) + 1;
+	const plte = Buffer.alloc(n * 3, 255);
+	for (const [code, rgb] of Object.entries(reference)) plte.set(rgb, Number(code) * 3);
 	const stride = Math.ceil(w / 2);
 	const raw = Buffer.alloc((stride + 1) * h);
 	for (let y = 0; y < h; y++) {
@@ -38,4 +40,9 @@ export function encodeSpectra6Png(codes: Uint8Array, w: number, h: number): Buff
 		chunk('IDAT', deflateSync(raw, { level: 9 })),
 		chunk('IEND', Buffer.alloc(0))
 	]);
+}
+
+/** Spectra 6 (code 4 unused). */
+export function encodeSpectra6Png(codes: Uint8Array, w: number, h: number): Buffer {
+	return encodeIndexedPng(codes, w, h, REFERENCE);
 }
