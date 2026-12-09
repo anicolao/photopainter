@@ -13,7 +13,29 @@ config PP_BOARD_PHOTOPAINTER
 config PP_BOARD_XIAO_13IN3E
     bool "Seeed XIAO ESP32S3 + Waveshare 13.3\" e-Paper HAT+ (E): Spectra 6, 1200x1600"
 
+config PP_BOARD_XIAO_5IN65F
+    bool "Seeed XIAO ESP32S3 + Waveshare 5.65\" e-Paper HAT (F): 7-colour ACeP, 600x448"
+
 endchoice
+
+config PP_BATTERY_ADC_GPIO
+    int "Battery divider ADC pin (-1: none)"
+    default -1
+    range -1 10
+    depends on !PP_BOARD_PHOTOPAINTER
+    help
+        GPIO (ADC1: 1-10) at the midpoint of a divider from the battery's +
+        to ground, for boards without a PMIC. The PhotoPainter reads its
+        battery through the AXP2101 instead. Leave -1 if no divider is fitted:
+        a floating pin would give made-up readings.
+
+config PP_BATTERY_DIVIDER_X1000
+    int "Battery divider ratio x1000"
+    default 2000
+    depends on PP_BATTERY_ADC_GPIO >= 0
+    help
+        Battery voltage / pin voltage, times 1000: 2000 for two equal
+        resistors (e.g. 1 M + 1 M, with 100 nF from the pin to ground).
 
 config PP_PRIVATE_CONTENT_URLS
     string "Content URLs that get the frame's identity"

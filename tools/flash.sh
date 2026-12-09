@@ -8,7 +8,8 @@
 # PORT defaults to the first /dev/cu.usbmodem*.
 # BOARD selects the board (default: the PhotoPainter):
 #   BOARD=xiao13in3e tools/flash.sh --full   Seeed XIAO ESP32S3 + 13.3" e-Paper HAT+ (E)
-#     (8 MB flash; builds in firmware/build-xiao13in3e; --restore writes $RESTORE)
+#   BOARD=xiao5in65f tools/flash.sh --full   Seeed XIAO ESP32S3 + 5.65" e-Paper HAT (F)
+#     (8 MB flash; builds in firmware/build-$BOARD; --restore writes $RESTORE)
 # Note: on this board the USB-Serial/JTAG RTS reset does not always leave the ROM
 # bootloader; a watchdog reset does, so we use --after watchdog_reset.
 set -euo pipefail
@@ -19,10 +20,10 @@ BOARD="${BOARD:-photopainter}"
 case "$BOARD" in
   photopainter)
     BUILD=build; IDF=(idf.py); RESTORE="${RESTORE:-backup/photopainter_stock_16MB.bin}" ;;
-  xiao13in3e)
-    BUILD=build-xiao13in3e
+  xiao13in3e|xiao5in65f)
+    BUILD=build-$BOARD
     IDF=(idf.py -B "$BUILD" -D "SDKCONFIG=$BUILD/sdkconfig"
-         -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.xiao13in3e")
+         -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.$BOARD")
     RESTORE="${RESTORE:-}" ;;
   *) echo "unknown BOARD $BOARD" >&2; exit 1 ;;
 esac

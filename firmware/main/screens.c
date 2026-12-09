@@ -61,7 +61,8 @@ void screen_show_content(const char *sig, cJSON *extra, const char *image_id, co
 static void footer(void) {
     char buf[96];
     snprintf(buf, sizeof(buf), "Device %s  -  firmware %s", g_device_id, FW_VERSION);
-    gfx_text(&font_sans20, EPD_WIDTH - 24 - gfx_text_width(&font_sans20, buf), EPD_HEIGHT - 32, buf, EPD_BLACK);
+    int m = EPD_WIDTH < 800 ? 16 : 24;
+    gfx_text(&font_sans20, EPD_WIDTH - m - gfx_text_width(&font_sans20, buf), EPD_HEIGHT - m - 8, buf, EPD_BLACK);
 }
 
 void screen_setup(const setup_info_t *in) {
@@ -99,6 +100,28 @@ void screen_setup(const setup_info_t *in) {
     if (already_shown(sig)) return;
 
     epd_fill(EPD_WHITE);
+    if (EPD_WIDTH < 800) {   /* 5.65": 600x448 */
+        gfx_rect(0, 0, EPD_WIDTH, 6, EPD_BLUE);
+        gfx_text(&font_bold40, 16, 12, "Set up this PhotoPainter", EPD_BLACK);
+        int top = gfx_text_wrapped(&font_sans20, 16, 62, EPD_WIDTH - 32, reason, EPD_RED) + 6;
+        int side = gfx_qr(8, top, 200, qr);
+        gfx_text(&font_sans20, 8 + (side - gfx_text_width(&font_sans20, "Scan to join")) / 2,
+                 top + side, "Scan to join", EPD_BLACK);
+        int x = 8 + side + 16, y = top + 8;
+        gfx_text(&font_bold28, x, y, "1. Join Wi-Fi", EPD_BLACK);              y += 36;
+        gfx_text(&font_mono28, x, y, g_ap_ssid, EPD_BLUE);                     y += 34;
+        gfx_text(&font_sans20, x, y + 4, "Password", EPD_BLACK);
+        gfx_text(&font_mono28, x + 100, y, g_ap_pass, EPD_BLUE);               y += 46;
+        gfx_text(&font_bold28, x, y, "2. Open this page", EPD_BLACK);          y += 36;
+        gfx_text(&font_mono28, x, y, "http://192.168.4.1/", EPD_BLUE);         y += 36;
+        y = y > top + side + 24 ? y : top + side + 24;
+        gfx_rect(16, y + 4, EPD_WIDTH - 32, 2, EPD_BLACK);
+        gfx_text_wrapped(&font_sans20, 16, y + 10, EPD_WIDTH - 32, details, EPD_BLACK);
+        footer();
+        ESP_LOGI(TAG, "showing setup screen (%s)", g_ap_ssid);
+        show("setup", sig);
+        return;
+    }
     gfx_rect(0, 0, EPD_WIDTH, 8, EPD_BLUE);
     gfx_text(&font_bold40, 24, 22, "Set up this PhotoPainter", EPD_BLACK);
     gfx_text(&font_bold28, 24, 74, reason, EPD_RED);
@@ -134,6 +157,27 @@ void screen_connected(const char *ssid, const char *ip) {
     if (already_shown(sig)) return;
 
     epd_fill(EPD_WHITE);
+    if (EPD_WIDTH < 800) {   /* 5.65": 600x448 */
+        gfx_rect(0, 0, EPD_WIDTH, 6, EPD_GREEN);
+        gfx_text(&font_bold40, 16, 12, "Connected", EPD_GREEN);
+        int y = 70;
+        gfx_text(&font_sans20, 16, y, "Wi-Fi network", EPD_BLACK);           y += 24;
+        gfx_text(&font_bold28, 16, y, ssid, EPD_BLACK);                      y += 44;
+        gfx_text(&font_sans20, 16, y, "Manage this display at", EPD_BLACK);  y += 24;
+        gfx_text(&font_mono28, 16, y, url, EPD_BLUE);
+        int side = gfx_qr(EPD_WIDTH - 8 - 180, 64, 180, url);
+        gfx_text(&font_sans20, EPD_WIDTH - 8 - 180 + (side - gfx_text_width(&font_sans20, "Scan to manage")) / 2,
+                 64 + side, "Scan to manage", EPD_BLACK);
+        y = 64 + side + 30;
+        gfx_text(&font_mono28, 16, y, host, EPD_BLUE);                       y += 40;
+        int x = gfx_text(&font_sans20, 16, y, "Fleet admin & health: ", EPD_BLACK);
+        gfx_text(&font_sans20, x, y, "anicolao.github.io/photopainter", EPD_BLUE); y += 30;
+        gfx_text_wrapped(&font_sans20, 16, y, EPD_WIDTH - 32,
+                         "No content yet: set an image URL for this frame on the admin site.", EPD_BLACK);
+        footer();
+        show("connected", sig);
+        return;
+    }
     gfx_rect(0, 0, EPD_WIDTH, 8, EPD_GREEN);
     gfx_text(&font_bold40, 24, 22, "Connected", EPD_GREEN);
     int y = 100;
