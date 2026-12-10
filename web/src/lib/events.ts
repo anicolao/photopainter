@@ -117,7 +117,18 @@ export type FrameEvent =
 	| (FrameBase & { type: 'contentFailed'; data: ContentFailedData })
 	| (FrameBase & { type: 'contentRecovered'; data: { url: string } })
 	| (FrameBase & { type: 'firmwareUpdate'; data: FirmwareUpdateData })
-	| (FrameBase & { type: 'firmwareRollback'; data: { failed: string; running: string } });
+	| (FrameBase & { type: 'firmwareRollback'; data: { failed: string; running: string } })
+	| (FrameBase & { type: 'wakeDeadline'; data: WakeDeadlineData });
+
+/** A wake that ran past its deadline: the frame put itself to sleep, and the next wake says where it was. */
+export interface WakeDeadlineData {
+	stage: string;
+	detail?: string;
+	awakeMs: number;
+	freeHeap?: number;
+	deadlineS?: number;
+	fw?: string;
+}
 
 /** An over-the-air update attempt (docs/OTA_DESIGN.md). */
 export interface FirmwareUpdateData {
@@ -201,6 +212,8 @@ export function parseDomainEvent(id: string, d: Raw): DomainEvent | null {
 		return { ...b, type: 'firmwareUpdate', data: data as unknown as FirmwareUpdateData };
 	if (d.type === 'firmwareRollback' && isStr(data.failed) && isStr(data.running))
 		return { ...b, type: 'firmwareRollback', data: { failed: data.failed, running: data.running } };
+	if (d.type === 'wakeDeadline' && isStr(data.stage) && isNum(data.awakeMs))
+		return { ...b, type: 'wakeDeadline', data: data as unknown as WakeDeadlineData };
 	return null;
 }
 

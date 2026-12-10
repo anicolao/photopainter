@@ -106,12 +106,16 @@ static int fetch_and_show(const char *url) {
         }
         http.collectHeaders(keep, 2);
         if (cond) http.addHeader("If-None-Match", etag);
+        char host[64] = "";
+        sscanf(url, "%*[a-z]://%63[^/?#]", host);
+        app_stage("fetch", host);
         status = http.GET();
         Serial.printf("content: HTTP %d after %lu ms\n", status, millis() - t0);
         if (status > 0) {
             got_etag = http.header("ETag");
             if (http.hasHeader("X-Next-Wake-In")) wake_in = http.header("X-Next-Wake-In").toInt();
             if (status == 200) {
+                app_stage("download", host);
                 int n = http.writeToStream(&body);
                 Serial.printf("content: read %u bytes (%d) after %lu ms\n", (unsigned)body.len, n, millis() - t0);
             }
@@ -148,6 +152,7 @@ static int fetch_and_show(const char *url) {
         char id[33], sig[40];
         for (int i = 0; i < 16; i++) sprintf(id + 2 * i, "%02x", hash[i]);
         snprintf(sig, sizeof(sig), "png|%s", id);
+        app_stage("decode", id);
         if (screen_is(sig)) {
             Serial.printf("content: panel already shows image %s\n", id);
             netstore_set_str("c_url", url);
@@ -165,6 +170,7 @@ static int fetch_and_show(const char *url) {
                 cJSON_AddNumberToObject(x, "bytes", (double)body.len);
                 cJSON_AddNumberToObject(x, "fetchMs", fetch_ms);
                 if (wake_in > 0) cJSON_AddNumberToObject(x, "nextWakeInS", wake_in);
+                app_stage("refresh", id);
                 bool store = body.len <= MAX_STORED_IMAGE;
                 screen_show_content(sig, x, store ? id : NULL, store ? body.buf : NULL, body.len);
                 if (screen_is(sig)) {
@@ -181,6 +187,7 @@ static int fetch_and_show(const char *url) {
 int content_step(const char *ssid, const char *ip) {
     char *url = (char *)malloc(MAX_URL + 1);
     int wait = CHECK_S;
+    app_stage("content-url", NULL);
     int r = url ? cloud_content_url(url, MAX_URL + 1) : -1;
     if (r > 0 && url[0]) {
         wait = fetch_and_show(url);

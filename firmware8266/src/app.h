@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include "store.h"
 
-#define FW_VERSION "0.3.11-esp8266"
+#define FW_VERSION "0.3.12-esp8266"
 #define MAX_SCAN 16
 
 extern char g_device_id[5];      /* e.g. "9FE0" */
@@ -62,3 +62,6 @@ int wifi_scan(scan_entry_t *out, int max);   /* sorted by RSSI, deduped */
 void ota_check(bool cold, uint32_t wakes, uint32_t supply_mv);
 /* Save the wall clock (plus secs_ahead) for the next start; see app.cpp. */
 void app_remember_clock(uint32_t secs_ahead);
+/* Where this wake has got to (stage, plus a detail such as a host): reported
+ * by the next wake if this one overruns its deadline. */
+void app_stage(const char *stage, const char *detail);

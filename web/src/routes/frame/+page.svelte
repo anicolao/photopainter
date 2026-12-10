@@ -93,6 +93,8 @@
 					: `Firmware update ${e.data.from} → ${e.data.to} failed: ${e.data.error ?? 'unknown error'}`;
 			case 'firmwareRollback':
 				return `Firmware ${e.data.failed} didn't start properly; went back to ${e.data.running}`;
+			case 'wakeDeadline':
+				return `A wake got stuck at “${e.data.stage}”${e.data.detail ? ` (${e.data.detail})` : ''} and was cut off after ${(e.data.awakeMs / 1000).toFixed(0)} s${e.data.freeHeap !== undefined ? `; ${e.data.freeHeap} bytes free` : ''}${e.data.fw ? `; firmware ${e.data.fw}` : ''}`;
 			case 'renamed':
 				return `Renamed to “${e.data.name}”`;
 			case 'contentUrlSet':

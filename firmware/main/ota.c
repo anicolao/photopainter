@@ -154,6 +154,7 @@ void ota_check(bool cold, uint32_t wakes) {
     };
     esp_https_ota_config_t cfg = { .http_config = &http };
     esp_https_ota_handle_t h = NULL;
+    app_stage("ota-download", version);   /* cut off mid-download: the partial image is never booted */
     esp_err_t err = esp_https_ota_begin(&cfg, &h);
     int bytes = 0;
     if (err == ESP_OK) {

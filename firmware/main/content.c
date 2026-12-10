@@ -181,6 +181,9 @@ static int fetch_and_show(const char *url) {
     if (!c) { free(auth); heap_caps_free(d.buf); return ERROR_WAIT_S; }
     if (cond) esp_http_client_set_header(c, "If-None-Match", etag);
     if (auth) esp_http_client_set_header(c, "Authorization", auth);
+    char host[64] = "";
+    sscanf(url, "%*[a-z]://%63[^/?#]", host);
+    app_stage("fetch", host);
     esp_err_t err = esp_http_client_perform(c);
     int status = err == ESP_OK ? esp_http_client_get_status_code(c) : -1;
     esp_http_client_cleanup(c);
@@ -202,6 +205,7 @@ static int fetch_and_show(const char *url) {
     } else {
         /* content-addressed image ID: first 128 bits of SHA-256, hex */
         uint8_t hash[32];
+        app_stage("decode", host);
         mbedtls_sha256(d.buf, d.len, hash, 0);
         char id[33], sig[56];
         for (int i = 0; i < 16; i++) sprintf(id + 2 * i, "%02x", hash[i]);
@@ -226,6 +230,7 @@ static int fetch_and_show(const char *url) {
                 cJSON_AddNumberToObject(x, "fetchMs", fetch_ms);
                 cJSON_AddStringToObject(x, "battery", bucket);   /* icon drawn over the image */
                 if (d.wake_in > 0) cJSON_AddNumberToObject(x, "nextWakeInS", d.wake_in);
+                app_stage("refresh", id);
                 bool store = d.len <= MAX_STORED_IMAGE && !priv;   /* private photos stay off the admin site */
                 screen_show_content(sig, x, store ? id : NULL, store ? d.buf : NULL, d.len);
                 if (screen_is(sig)) {
@@ -244,6 +249,7 @@ static int fetch_and_show(const char *url) {
 static int step(void) {
     char *url = malloc(MAX_URL + 1);
     int wait = HEARTBEAT_S;
+    app_stage("content-url", NULL);
     int r = url ? cloud_content_url(url, MAX_URL + 1) : -1;
     if (r < 0 && url && netstore_get_str("c_url", url, MAX_URL + 1) && url[0]) {
         /* Firestore unreachable (or over quota): keep following the URL we
