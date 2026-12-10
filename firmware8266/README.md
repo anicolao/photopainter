@@ -44,11 +44,15 @@ Restore it with `esptool --chip esp8266 -p PORT write-flash 0 backup.bin`.
   down on a timer wake the panel keeps its content and the frame retries in
   15 minutes; press the reset button to get the setup screen. Setup mode left
   unused for 30 minutes sleeps for an hour.
-- **Battery.** There's no gauge: status records carry `supplyMv`, the chip's
-  own supply rail read through the ADC's VCC channel before the radio starts
-  (the old Waveshare-loader firmware reported the same reading). It sits near
-  3.0 V while the regulator keeps up and falls only when the battery is
-  nearly flat, so it is a late "charge me" signal, not a percentage.
+- **Battery.** Wire the cell's + through a **120k** resistor to header
+  **J4 pin 1 (A0)**. The board already has 220k (R13) and 100k (R17) from
+  there to the ADC and ground, so the ADC (0–1.0 V) sees the cell ÷ 4.4: a
+  full 4.2 V cell gives 0.95 V. Boot and status records carry `batteryMv`,
+  `batteryPercent` (resting Li-ion curve) and `batteryRaw` (0–1023, to
+  calibrate `BATT_DIVIDER_X1000` against a meter). With nothing wired the
+  board's 100k holds A0 near 0 and no battery is reported. (The chip's
+  internal supply reading, `supplyMv` before 0.3.11, is gone: it only works
+  with A0 unconnected.) Updates wait while the battery is below 3.6 V.
 - **Memory.** TLS needs ~25 KB of contiguous-ish DRAM; long-lived data (trust
   anchors, tokens, queued reports, image uploads) lives in the second heap in
   IRAM (`mmu=4816H`), and BearSSL's 6 KB stack is allocated once at boot.

@@ -22,7 +22,7 @@
 #define BOARD     "esp8266-bwr42"
 #define MAX_TRIES 3
 /* below this supply reading a flash write may fail half way (see README) */
-#define MIN_SUPPLY_MV 2900
+#define MIN_SUPPLY_MV 3600   /* battery: about 10% left */
 
 /* public half of ~/.config/photopainter/ota-signing-key.pem (tools/sign-fw.sh pubkey) */
 static const char OTA_PUBLIC_KEY[] PROGMEM = R"(-----BEGIN PUBLIC KEY-----

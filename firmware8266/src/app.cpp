@@ -29,8 +29,18 @@ char g_ap_ssid[33];
 char g_ap_pass[17];
 char g_hostname[32];
 
-/* The supply voltage comes from the ADC's internal VCC channel (A0 unused). */
-ADC_MODE(ADC_VCC);
+/* The battery, through a divider on header A0: 120k from the cell to A0,
+ * then the board's own 220k (R13) and 100k (R17) to ground, so the ADC
+ * (0-1.0 V) sees the cell / 4.4. The internal VCC channel can't be used as
+ * well: it needs TOUT left unconnected. */
+ADC_MODE(ADC_TOUT);
+#define BATT_DIVIDER_X1000 4400
+
+/* Resting Li-ion voltage -> state of charge, roughly (as on the ESP32 boards). */
+static const struct { int mv, pct; } CURVE[] = {
+    { 4150, 100 }, { 4050, 90 }, { 3970, 80 }, { 3900, 70 }, { 3840, 60 }, { 3790, 50 },
+    { 3750, 40 }, { 3710, 30 }, { 3670, 20 }, { 3610, 10 }, { 3500, 5 }, { 3300, 0 },
+};
 
 /* In setup mode with saved networks, look for them again this often (a router
  * that boots slower than the frame after a power cut). */
@@ -43,7 +53,8 @@ ADC_MODE(ADC_VCC);
 
 static bool s_online, s_setup, s_woke;
 static char s_ssid[33], s_ip[16];
-static uint32_t s_setup_since, s_supply_mv;
+static uint32_t s_setup_since;
+static int s_batt_mv = -1, s_batt_raw;   /* -1: no cell on A0 */
 
 /* Survives deep sleep and software restarts (RTC user memory). The first
  * 128 bytes (32 blocks) belong to the core: its bootloader reads the "copy
@@ -97,6 +108,32 @@ static void __attribute__((noreturn)) sleep_for(int secs, const char *why) {
     for (;;) delay(1000);
 }
 
+static void read_battery(void) {
+    uint32_t sum = 0;
+    for (int i = 0; i < 16; i++) sum += analogRead(A0);   /* 0-1023 for 0-1.0 V */
+    s_batt_raw = (int)(sum / 16);
+    int mv = (int)((uint64_t)sum * 1000 * BATT_DIVIDER_X1000 / 1000 / 1024 / 16);
+    /* nothing wired: the board's 100k holds A0 near 0 */
+    s_batt_mv = mv > 2500 && mv < 4500 ? mv : -1;
+}
+
+static int battery_percent(void) {
+    if (s_batt_mv < 0) return -1;
+    int n = sizeof(CURVE) / sizeof(CURVE[0]);
+    if (s_batt_mv >= CURVE[0].mv) return 100;
+    for (int i = 1; i < n; i++)
+        if (s_batt_mv >= CURVE[i].mv)
+            return CURVE[i].pct + (CURVE[i - 1].pct - CURVE[i].pct) * (s_batt_mv - CURVE[i].mv) / (CURVE[i - 1].mv - CURVE[i].mv);
+    return 0;
+}
+
+static void add_battery(cJSON *d) {
+    cJSON_AddNumberToObject(d, "batteryRaw", s_batt_raw);   /* for calibrating BATT_DIVIDER_X1000 */
+    if (s_batt_mv < 0) return;
+    cJSON_AddNumberToObject(d, "batteryMv", s_batt_mv);
+    cJSON_AddNumberToObject(d, "batteryPercent", battery_percent());
+}
+
 /* ------------------------------------------------------------- reporting */
 
 static const char *reset_reason(void) {
@@ -117,7 +154,7 @@ void cloud_fill_status(cJSON *d) {
     cJSON_AddNumberToObject(d, "freeHeap", ESP.getFreeHeap());
     cJSON_AddNumberToObject(d, "maxFreeBlock", ESP.getMaxFreeBlockSize());
     cJSON_AddNumberToObject(d, "uptimeS", millis() / 1000);
-    cJSON_AddNumberToObject(d, "supplyMv", s_supply_mv);
+    add_battery(d);
 }
 
 static void report_boot(void) {
@@ -142,7 +179,7 @@ static void report_boot(void) {
         snprintf(buf, sizeof(buf), "0x%08x", ri->excvaddr);
         cJSON_AddStringToObject(c, "vaddr", buf);
     }
-    cJSON_AddNumberToObject(d, "supplyMv", s_supply_mv);
+    add_battery(d);
     cJSON *disp = cJSON_AddObjectToObject(d, "display");
     cJSON_AddNumberToObject(disp, "width", EPD_WIDTH);
     cJSON_AddNumberToObject(disp, "height", EPD_HEIGHT);
@@ -248,7 +285,7 @@ static void __attribute__((noreturn)) run_online(uint32_t connect_ms) {
     if (cloud_pump(30000)) {
         s_rtc.missed = 0; s_rtc.missed_why[0] = 0;
         rtc_save();
-        ota_check(!s_woke, s_rtc.wakes, s_supply_mv);
+        ota_check(!s_woke, s_rtc.wakes, s_batt_mv > 0 ? s_batt_mv : 0);
     }
     sleep_for(sleep_s, "next content check");
 }
@@ -256,13 +293,13 @@ static void __attribute__((noreturn)) run_online(uint32_t connect_ms) {
 void app_setup(void) {
     Serial.begin(115200);
     s_woke = ESP.getResetInfoPtr()->reason == REASON_DEEP_SLEEP_AWAKE;
-    s_supply_mv = ESP.getVcc();   /* before Wi-Fi: no radio load */
+    read_battery();   /* before Wi-Fi: no radio load */
     rtc_load();
     restore_clock();
     if (s_woke) s_rtc.wakes++;
     else s_rtc.wakes = 0;
-    Serial.printf("\n\nPhotoPainter firmware %s (ESP8266, reset: %s, supply %lu mV, wake %lu)\n",
-                  FW_VERSION, reset_reason(), s_supply_mv, s_rtc.wakes);
+    Serial.printf("\n\nPhotoPainter firmware %s (ESP8266, reset: %s, battery %d mV (%d%%, raw %d), wake %lu)\n",
+                  FW_VERSION, reset_reason(), s_batt_mv, battery_percent(), s_batt_raw, s_rtc.wakes);
     WiFi.persistent(false);   /* our own store; don't let the SDK write credentials to flash */
     WiFi.mode(WIFI_STA);
     store_begin();
