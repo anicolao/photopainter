@@ -156,6 +156,64 @@ static RTC_DATA_ATTR uint32_t s_wakes;   /* timer wakes since the last cold boot
 static RTC_DATA_ATTR uint32_t s_missed;
 static RTC_DATA_ATTR char s_missed_why[64];
 
+/* ------------------------------------------------------- wake deadline */
+
+/* A wake normally takes well under a minute (two with a big download and a
+ * refresh, more with an update). If one runs past this, a task is stuck
+ * without tripping a watchdog: record where, and sleep. The next wake
+ * reports it. */
+#define WAKE_DEADLINE_S 240
+#define DEADLINE_SLEEP_S 60
+
+static esp_timer_handle_t s_deadline;
+static const char *volatile s_stage = "boot";
+static char s_stage_detail[64];
+static RTC_DATA_ATTR char s_dl_stage[24], s_dl_detail[64];
+static RTC_DATA_ATTR uint32_t s_dl_ms, s_dl_heap;
+
+void app_stage(const char *stage, const char *detail) {
+    strlcpy(s_stage_detail, detail ? detail : "", sizeof(s_stage_detail));
+    s_stage = stage;
+    ESP_LOGI(TAG, "[%s] %s (%lld ms)", stage, s_stage_detail, esp_timer_get_time() / 1000);
+}
+
+/* esp_timer task: whatever is stuck may hold Wi-Fi or I2C locks, so touch
+ * neither; deep sleep powers the radio down regardless */
+static void on_deadline(void *arg) {
+    strlcpy(s_dl_stage, s_stage, sizeof(s_dl_stage));
+    strlcpy(s_dl_detail, s_stage_detail, sizeof(s_dl_detail));
+    s_dl_ms = (uint32_t)(esp_timer_get_time() / 1000);
+    s_dl_heap = esp_get_free_heap_size();
+    ESP_LOGE(TAG, "wake deadline: stuck at [%s] %s after %lu ms; sleeping %d s",
+             s_dl_stage, s_dl_detail, (unsigned long)s_dl_ms, DEADLINE_SLEEP_S);
+    esp_deep_sleep((uint64_t)DEADLINE_SLEEP_S * 1000000ULL);
+}
+
+static void deadline_arm(void) {
+    const esp_timer_create_args_t a = { .callback = on_deadline, .name = "deadline" };
+    if (esp_timer_create(&a, &s_deadline) == ESP_OK)
+        esp_timer_start_once(s_deadline, (uint64_t)WAKE_DEADLINE_S * 1000000ULL);
+}
+
+static void deadline_disarm(void) {
+    if (s_deadline) esp_timer_stop(s_deadline);
+}
+
+/* the previous wake's overrun, if any, as an event (cleared once delivered) */
+static bool report_deadline(void) {
+    if (!s_dl_stage[0]) return false;
+    s_dl_stage[sizeof(s_dl_stage) - 1] = s_dl_detail[sizeof(s_dl_detail) - 1] = 0;
+    cJSON *d = cJSON_CreateObject();
+    cJSON_AddStringToObject(d, "stage", s_dl_stage);
+    if (s_dl_detail[0]) cJSON_AddStringToObject(d, "detail", s_dl_detail);
+    cJSON_AddNumberToObject(d, "awakeMs", s_dl_ms);
+    cJSON_AddNumberToObject(d, "freeHeap", s_dl_heap);
+    cJSON_AddNumberToObject(d, "deadlineS", WAKE_DEADLINE_S);
+    cJSON_AddStringToObject(d, "fw", FW_VERSION);
+    cloud_event("wakeDeadline", d);
+    return true;
+}
+
 static void sleep_for(int seconds, const char *why) {
     ESP_LOGI(TAG, "sleeping %d s (%s), awake %lld ms", seconds, why, esp_timer_get_time() / 1000);
     if (!cloud_flush(20000)) ESP_LOGW(TAG, "sleeping with undelivered reports");
@@ -177,6 +235,9 @@ void app_main(void) {
     /* A timer wake from deep sleep is routine: it reports one status record
      * (telemetry), not boot/Wi-Fi events, so the event log stays small. */
     bool woke = esp_reset_reason() == ESP_RST_DEEPSLEEP;
+    if (!woke) s_dl_stage[0] = 0;   /* RTC memory: only a timer wake carries a record over */
+    deadline_arm();
+    bool overran = report_deadline();
     /* panel power rails must be on before any refresh; the PMIC keeps its
      * settings through deep sleep, so only a cold boot writes them */
     pmic_init(!woke);
@@ -211,6 +272,7 @@ void app_main(void) {
                 if (strcmp(scan[s].ssid, saved[i].ssid) != 0) continue;
                 uint8_t r = 0;
                 int64_t t0 = esp_timer_get_time();
+                app_stage("wifi", saved[i].ssid);
                 if (wifi_mgr_connect(saved[i].ssid, saved[i].pass, 20000, &r)) {
                     char ip[16];
                     wifi_mgr_ip(ip, sizeof(ip));
@@ -230,7 +292,11 @@ void app_main(void) {
                         portal_set_scan(scan, n_scan);
                         portal_start(false);
                     }
+                    /* updates first: whatever goes wrong later in a wake, a fix can still arrive */
+                    app_stage("ota", NULL);
+                    ota_check(!woke, s_wakes);
                     int sleep_s = content_run(saved[i].ssid, ip);   /* content, or the Connected screen */
+                    app_stage("report", NULL);
                     cJSON *st = cJSON_CreateObject();
                     cJSON_AddStringToObject(st, "wake", woke ? "timer" : reset_reason());
                     cJSON_AddNumberToObject(st, "wakes", s_wakes);
@@ -244,10 +310,12 @@ void app_main(void) {
                     cloud_status_now(st);
                     if (cloud_flush(20000)) {
                         s_missed = 0; s_missed_why[0] = 0;
+                        if (overran) s_dl_stage[0] = 0;
                         ota_mark_healthy();   /* a new image has proved itself: keep it */
-                        ota_check(!woke, s_wakes);
                     }
+                    app_stage("sleep", NULL);
                     if (!woke) {
+                        deadline_disarm();   /* awake on purpose, for the local web UI */
                         ESP_LOGI(TAG, "cold boot: staying awake %d s for the local web UI", AWAKE_AFTER_COLD_BOOT_S);
                         vTaskDelay(pdMS_TO_TICKS(AWAKE_AFTER_COLD_BOOT_S * 1000));
                     }
@@ -280,6 +348,8 @@ void app_main(void) {
     }
     info.nearby = nearby;
     ESP_LOGI(TAG, "entering setup mode (reason %d)", info.reason);
+    deadline_disarm();   /* setup mode stays awake on purpose */
+    app_stage("setup", NULL);
     wifi_mgr_start_ap();
     portal_set_scan(scan, n_scan);
     portal_start(true);

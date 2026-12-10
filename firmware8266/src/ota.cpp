@@ -112,6 +112,7 @@ void ota_check(bool cold, uint32_t wakes, uint32_t supply_mv) {
         tls.setTrustAnchors(cloud_trust_anchors());
         ESPhttpUpdate.rebootOnUpdate(false);
         ESPhttpUpdate.closeConnectionsOnUpdate(false);
+        app_stage("ota-download", want);   /* cut off mid-download: the partial image is never used */
         r = ESPhttpUpdate.update(tls, url);
     }
     uint32_t ms = millis() - t0;

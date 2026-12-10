@@ -23,6 +23,7 @@
 #include <time.h>
 #include "cloud.h"
 #include "epd.h"
+#include <Ticker.h>
 
 char g_device_id[5];
 char g_ap_ssid[33];
@@ -61,7 +62,7 @@ static int s_batt_mv = -1, s_batt_raw;   /* -1: no cell on A0 */
  * the new image" command there after an update, so writing them between
  * Update.end() and the restart silently cancels the update. */
 #define RTC_OFFSET 32
-#define RTC_MAGIC 0x50503834u
+#define RTC_MAGIC 0x50503835u   /* layout changed in 0.3.12 */
 static struct {
     uint32_t magic;
     uint32_t epoch;            /* expected wall-clock time (s) at the next start, 0 = unknown */
@@ -69,12 +70,17 @@ static struct {
     uint32_t missed;           /* timer wakes that couldn't report */
     uint32_t setup_restarts;   /* setup-mode retries without a visitor */
     char missed_why[48];
+    /* set when a wake overran its deadline; reported by the next wake */
+    uint32_t dl_ms, dl_heap;
+    char dl_stage[24], dl_detail[64];
 } s_rtc;
 
 static void rtc_load(void) {
     ESP.rtcUserMemoryRead(RTC_OFFSET, (uint32_t *)&s_rtc, sizeof(s_rtc));
     if (s_rtc.magic != RTC_MAGIC) { memset(&s_rtc, 0, sizeof(s_rtc)); s_rtc.magic = RTC_MAGIC; }
     s_rtc.missed_why[sizeof(s_rtc.missed_why) - 1] = 0;
+    s_rtc.dl_stage[sizeof(s_rtc.dl_stage) - 1] = 0;
+    s_rtc.dl_detail[sizeof(s_rtc.dl_detail) - 1] = 0;
 }
 
 static void rtc_save(void) { ESP.rtcUserMemoryWrite(RTC_OFFSET, (uint32_t *)&s_rtc, sizeof(s_rtc)); }
@@ -132,6 +138,53 @@ static void add_battery(cJSON *d) {
     if (s_batt_mv < 0) return;
     cJSON_AddNumberToObject(d, "batteryMv", s_batt_mv);
     cJSON_AddNumberToObject(d, "batteryPercent", battery_percent());
+}
+
+/* ------------------------------------------------------- wake deadline */
+
+/* A wake normally takes ~20 s (~40 s with a refresh, ~35 s more for an
+ * update). If one runs past this, something is stuck in a loop that keeps
+ * yielding (a loop that doesn't yield trips the soft watchdog instead, and
+ * the next boot reports the crash): record where, and sleep. */
+#define WAKE_DEADLINE_S 180
+#define DEADLINE_SLEEP_S 60
+
+static Ticker s_deadline;
+static const char *s_stage = "boot";
+static char s_stage_detail[64];
+
+void app_stage(const char *stage, const char *detail) {
+    s_stage = stage;
+    strlcpy(s_stage_detail, detail ? detail : "", sizeof(s_stage_detail));
+    Serial.printf_P(PSTR("app: [%s] %s (%lu ms)\n"), stage, s_stage_detail, millis());
+}
+
+/* SDK timer context: no yielding, so no WiFi calls or delay(); the SDK's own
+ * deep sleep is asynchronous and fine from here. */
+static void on_deadline(void) {
+    strlcpy(s_rtc.dl_stage, s_stage, sizeof(s_rtc.dl_stage));
+    strlcpy(s_rtc.dl_detail, s_stage_detail, sizeof(s_rtc.dl_detail));
+    s_rtc.dl_ms = millis();
+    s_rtc.dl_heap = ESP.getFreeHeap();
+    Serial.printf_P(PSTR("app: wake deadline: stuck at [%s] %s after %lu ms; sleeping %d s\n"),
+                  s_rtc.dl_stage, s_rtc.dl_detail, (unsigned long)s_rtc.dl_ms, DEADLINE_SLEEP_S);
+    app_remember_clock(DEADLINE_SLEEP_S);   /* saves s_rtc too */
+    system_deep_sleep_set_option(0);        /* WAKE_RF_DEFAULT */
+    system_deep_sleep((uint64_t)DEADLINE_SLEEP_S * 1000000ULL);
+}
+
+/* the previous wake's overrun, if any, as an event (cleared once delivered) */
+static bool report_deadline(void) {
+    if (!s_rtc.dl_stage[0]) return false;
+    cJSON *d = cJSON_CreateObject();
+    cJSON_AddStringToObject(d, "stage", s_rtc.dl_stage);
+    if (s_rtc.dl_detail[0]) cJSON_AddStringToObject(d, "detail", s_rtc.dl_detail);
+    cJSON_AddNumberToObject(d, "awakeMs", s_rtc.dl_ms);
+    cJSON_AddNumberToObject(d, "freeHeap", s_rtc.dl_heap);
+    cJSON_AddNumberToObject(d, "deadlineS", WAKE_DEADLINE_S);
+    cJSON_AddStringToObject(d, "fw", FW_VERSION);
+    cloud_event("wakeDeadline", d);
+    return true;
 }
 
 /* ------------------------------------------------------------- reporting */
@@ -256,6 +309,8 @@ static void enter_setup(setup_info_t *info, const scan_entry_t *scan, int n_scan
     portal_set_scan(scan, n_scan);
     portal_start(true);
     Serial.printf("app: setup mode: join '%s' (password '%s'), open http://192.168.4.1/\n", g_ap_ssid, g_ap_pass);
+    s_deadline.detach();   /* setup mode stays awake on purpose */
+    app_stage("setup", g_ap_ssid);
     screen_setup(info);
     s_setup = true;
     s_setup_since = millis();
@@ -269,8 +324,14 @@ static void __attribute__((noreturn)) run_online(uint32_t connect_ms) {
     strlcpy(s_ip, WiFi.localIP().toString().c_str(), sizeof(s_ip));
     Serial.printf("app: online: '%s' %s in %lu ms\n", s_ssid, s_ip, connect_ms);
     cloud_start();
+    app_stage("clock", NULL);
     for (uint32_t t0 = millis(); !cloud_clock_valid() && millis() - t0 < 15000;) delay(100);
+    bool overran = report_deadline();
+    /* updates first: whatever goes wrong later in a wake, a fix can still arrive */
+    app_stage("ota", NULL);
+    ota_check(!s_woke, s_rtc.wakes, s_batt_mv > 0 ? s_batt_mv : 0);
     int sleep_s = content_step(s_ssid, s_ip);   /* content, or the Connected screen */
+    app_stage("report", NULL);
     cJSON *st = cJSON_CreateObject();
     cJSON_AddStringToObject(st, "wake", s_woke ? "timer" : reset_reason());
     cJSON_AddNumberToObject(st, "wakes", s_rtc.wakes);
@@ -284,9 +345,10 @@ static void __attribute__((noreturn)) run_online(uint32_t connect_ms) {
     cloud_status_now(st);
     if (cloud_pump(30000)) {
         s_rtc.missed = 0; s_rtc.missed_why[0] = 0;
+        if (overran) s_rtc.dl_stage[0] = 0;
         rtc_save();
-        ota_check(!s_woke, s_rtc.wakes, s_batt_mv > 0 ? s_batt_mv : 0);
     }
+    app_stage("sleep", NULL);
     sleep_for(sleep_s, "next content check");
 }
 
@@ -295,6 +357,7 @@ void app_setup(void) {
     s_woke = ESP.getResetInfoPtr()->reason == REASON_DEEP_SLEEP_AWAKE;
     read_battery();   /* before Wi-Fi: no radio load */
     rtc_load();
+    s_deadline.once(WAKE_DEADLINE_S, on_deadline);
     restore_clock();
     if (s_woke) s_rtc.wakes++;
     else s_rtc.wakes = 0;
@@ -320,6 +383,7 @@ void app_setup(void) {
         for (int i = 0; i < n_saved && !s_online; i++) {
             const char *why;
             uint32_t t0 = millis();
+            app_stage("wifi", saved[i].ssid);
             if (wifi_connect(saved[i].ssid, saved[i].pass, 15000, &why)) {
                 s_online = true;
                 t_connect = millis() - t0;
@@ -347,6 +411,7 @@ void app_setup(void) {
                 if (strcmp(scan[s].ssid, saved[i].ssid) != 0) continue;
                 const char *why;
                 uint32_t t0 = millis();
+                app_stage("wifi", saved[i].ssid);
                 if (wifi_connect(saved[i].ssid, saved[i].pass, 20000, &why)) {
                     s_online = true;
                     t_connect = millis() - t0;

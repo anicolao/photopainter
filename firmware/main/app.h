@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include "esp_wifi_types.h"
 
-#define FW_VERSION "0.5.8"
+#define FW_VERSION "0.5.9"
 #define MAX_SAVED 8
 #define MAX_SCAN  20
 
@@ -84,6 +84,9 @@ bool png_to_framebuffer(const uint8_t *png, size_t len, char *err, size_t errlen
  * returns seconds until the next check: the sooner of the server's
  * X-Next-Wake-In and CONTENT_MAX_SLEEP_S. */
 int content_run(const char *ssid, const char *ip);
+/* Where this wake has got to (stage, plus a detail such as a host): reported
+ * by the next wake if this one overruns its deadline. */
+void app_stage(const char *stage, const char *detail);
 
 /* ---- ota.c: over-the-air updates (docs/OTA_DESIGN.md) ---- */
 /* Timer wakes between update checks (a cold boot always checks). */

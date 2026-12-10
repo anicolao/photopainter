@@ -94,6 +94,12 @@ describe('content', () => {
 		await assertSucceeds(setDoc(doc(db('frameA'), 'events/f4'), frameEvent('frameA', 'firmwareRollback', { failed: '0.5.2', running: '0.5.1' })));
 		await assertFails(setDoc(doc(db('frameA'), 'events/f5'), frameEvent('frameA', 'firmwareRollback', { failed: '0.5.2', running: '0.5.1', url: 'x' })));
 	});
+	it('accepts wake-deadline reports from the frame', async () => {
+		await assertSucceeds(setDoc(doc(db('frameA'), 'events/w1'), frameEvent('frameA', 'wakeDeadline', { stage: 'fetch', detail: 'us-central1-hm-anicolao.cloudfunctions.net', awakeMs: 180012, freeHeap: 20480, deadlineS: 180, fw: '0.3.12-esp8266' })));
+		await assertFails(setDoc(doc(db('frameA'), 'events/w2'), frameEvent('frameA', 'wakeDeadline', { stage: '', awakeMs: 1 })));
+		await assertFails(setDoc(doc(db('frameA'), 'events/w3'), frameEvent('frameA', 'wakeDeadline', { stage: 'fetch', awakeMs: 1, url: 'x' })));
+		await assertFails(setDoc(doc(db('admin'), 'events/w4'), userEvent('admin', 'frameA', 'wakeDeadline', { stage: 'fetch', awakeMs: 1 })));
+	});
 });
 
 describe('telemetry', () => {

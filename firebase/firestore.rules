@@ -71,7 +71,12 @@ service cloud.firestore {
                 && str(d.data.from, 1, 32) && str(d.data.to, 1, 32) && d.data.ok is bool)
           || (d.type == 'firmwareRollback'
                 && d.data.keys().hasOnly(['failed', 'running'])
-                && str(d.data.failed, 1, 32) && str(d.data.running, 1, 32));
+                && str(d.data.failed, 1, 32) && str(d.data.running, 1, 32))
+          // a wake that overran its deadline, reported by the next one
+          || (d.type == 'wakeDeadline'
+                && d.data.keys().hasOnly(['stage', 'detail', 'awakeMs', 'freeHeap', 'deadlineS', 'fw'])
+                && str(d.data.stage, 1, 24) && d.data.awakeMs is int
+                && (!('detail' in d.data) || str(d.data.detail, 0, 96)));
     }
 
     function validTelemetry(d) {

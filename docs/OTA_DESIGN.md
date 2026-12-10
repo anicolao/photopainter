@@ -73,16 +73,32 @@ nothing a signed-in admin-site user can write affects firmware.
 
 ## When a frame checks
 
-After its normal wake work (content shown, status record delivered), on a
-cold boot and every 12th timer wake (about hourly at the usual 5-minute
-interval). The check is one small HTTPS GET of `manifest.json`. If the
+First thing once online, before any content work, on a cold boot and every
+12th timer wake (about hourly at the usual 5-minute interval): whatever
+goes wrong later in a wake (content that hangs, a broken screen), a fixed
+release can still arrive. The check is one small HTTPS GET of
+`manifest.json`. If the
 board's version differs from the running `FW_VERSION`, and that version
 hasn't already failed on this frame, the frame downloads the image to its
 spare slot, verifies it, and restarts into it. Downloads are streamed; the
-ESP8266 needs ~25 KB of heap for TLS, which it has after the content work.
+ESP8266 needs ~25 KB of heap for TLS, which it has before the content work.
 
-On battery, the ESP8266 only updates when its supply reading is healthy
-(≥ 2.9 V): a flash write on a sagging supply is what broke the content store.
+On battery, the ESP8266 only updates when its battery reads ≥ 3.6 V (or
+has no battery reading): a flash write on a sagging supply is what broke
+the content store.
+
+## Wake deadline
+
+Every wake has a deadline (ESP32: 240 s, ESP8266: 180 s; setup mode and
+the ESP32's post-boot web window are exempt). A wake that overruns it is
+stuck somewhere that doesn't trip a watchdog (on 2026-12-10 an ESP8266 sat
+awake on Wi-Fi for 40 minutes before a power cycle). A timer then records
+the wake's current stage (`wifi`, `ota`, `ota-download`, `content-url`,
+`fetch`, `download`, `decode`, `refresh`, `report`, `sleep`), its detail
+(a host, image ID or version), the time awake and free heap in RTC memory,
+and deep-sleeps for 60 s. The next wake sends a `wakeDeadline` event with
+them. On the ESP32 that deep sleep also counts against a pending update,
+so a new image that hangs is rolled back.
 
 ## Reporting
 

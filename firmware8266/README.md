@@ -57,8 +57,9 @@ Restore it with `esptool --chip esp8266 -p PORT write-flash 0 backup.bin`.
   anchors, tokens, queued reports, image uploads) lives in the second heap in
   IRAM (`mmu=4816H`), and BearSSL's 6 KB stack is allocated once at boot.
 - **Updates.** Over the air from the admin site (`docs/OTA_DESIGN.md`):
-  signed images, checked on a cold boot and every 12th wake, only with a
-  healthy supply. There's no rollback: test an ESP8266 release on a frame on
+  signed images, checked first thing once online on a cold boot and every
+  12th wake, only with the battery at 3.6 V or more. A wake stuck for 180 s
+  is cut short and reported by the next one (`wakeDeadline`). There's no rollback: test an ESP8266 release on a frame on
   the desk first.
 - **TLS memory.** A connection with BearSSL's default 16 KB receive buffer
   plus its certificate context is ~24 KB of the ~28 KB free; Firestore
