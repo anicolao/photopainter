@@ -149,12 +149,34 @@ void screen_setup(const setup_info_t *in) {
     show("setup", sig);
 }
 
-void screen_connected(const char *ssid, const char *ip) {
-    char sig[256], url[64], host[64];
+/* QR (top-left x,y, at most max_side) with a caption and, when claiming, the
+ * code under it; returns the bottom. */
+static int qr_block(int x, int y, int max_side, const char *qr, const char *caption, const char *code) {
+    int side = gfx_qr(x, y, max_side, qr);
+    if (side < 0) side = max_side;
+    y += side + 2;
+    gfx_text(&font_sans20, x + (side - gfx_text_width(&font_sans20, caption)) / 2, y, caption, EPD_BLACK);
+    y += 26;
+    if (code && code[0]) {
+        gfx_text(&font_bold40, x + (side - gfx_text_width(&font_bold40, code)) / 2, y, code, EPD_RED);
+        y += 48;
+    }
+    return y;
+}
+
+void screen_connected(const char *ssid, const char *ip, const char *claim) {
+    char sig[256], url[64], host[64], claim_url[256] = "";
+    bool claiming = claim && claim[0];
     snprintf(url, sizeof(url), "http://%s/", ip);
     snprintf(host, sizeof(host), "http://%s.local/", g_hostname);
-    snprintf(sig, sizeof(sig), "ok|%s|%s|%s", ssid, ip, FW_VERSION);
+    if (claiming) snprintf(claim_url, sizeof(claim_url), CLOUD_ADMIN_URL "claim#f=%s&c=%s", cloud_frame_id(), claim);
+    snprintf(sig, sizeof(sig), "ok|%s|%s|%s|%s", ssid, ip, FW_VERSION, claiming ? claim : "");
     if (already_shown(sig)) return;
+    /* while unclaimed the QR claims the frame; afterwards it opens the local page */
+    const char *qr = claiming ? claim_url : url;
+    const char *caption = claiming ? "Scan to claim this frame" : "Scan to manage";
+    const char *todo = claiming ? "Claim this frame with the code below the QR code, then set an image URL for it on the admin site."
+                                : "No content yet: set an image URL for this frame on the admin site.";
 
     epd_fill(EPD_WHITE);
     if (EPD_WIDTH < 800) {   /* 5.65": 600x448 */
@@ -165,15 +187,12 @@ void screen_connected(const char *ssid, const char *ip) {
         gfx_text(&font_bold28, 16, y, ssid, EPD_BLACK);                      y += 44;
         gfx_text(&font_sans20, 16, y, "Manage this display at", EPD_BLACK);  y += 24;
         gfx_text(&font_mono28, 16, y, url, EPD_BLUE);
-        int side = gfx_qr(EPD_WIDTH - 8 - 180, 64, 180, url);
-        gfx_text(&font_sans20, EPD_WIDTH - 8 - 180 + (side - gfx_text_width(&font_sans20, "Scan to manage")) / 2,
-                 64 + side, "Scan to manage", EPD_BLACK);
-        y = 64 + side + 30;
+        int qx = EPD_WIDTH - 8 - 180, bottom = qr_block(qx, 64, 180, qr, claiming ? "Scan to claim" : caption, claim);
+        y = bottom + 8;
         gfx_text(&font_mono28, 16, y, host, EPD_BLUE);                       y += 40;
         int x = gfx_text(&font_sans20, 16, y, "Fleet admin & health: ", EPD_BLACK);
         gfx_text(&font_sans20, x, y, "anicolao.github.io/photopainter", EPD_BLUE); y += 30;
-        gfx_text_wrapped(&font_sans20, 16, y, EPD_WIDTH - 32,
-                         "No content yet: set an image URL for this frame on the admin site.", EPD_BLACK);
+        if (!claiming) gfx_text_wrapped(&font_sans20, 16, y, EPD_WIDTH - 32, todo, EPD_BLACK);
         footer();
         show("connected", sig);
         return;
@@ -188,11 +207,8 @@ void screen_connected(const char *ssid, const char *ip) {
     gfx_text(&font_mono28, 24, y, host, EPD_BLUE);                   y += 52;
     gfx_text(&font_sans20, 24, y, "Fleet admin & health:", EPD_BLACK); y += 26;
     gfx_text(&font_sans20, 24, y, "anicolao.github.io/photopainter", EPD_BLUE); y += 40;
-    gfx_text_wrapped(&font_sans20, 24, y, 440,
-                     "No content yet: set an image URL for this frame on the admin site.", EPD_BLACK);
-    int side = gfx_qr(500, 100, 290, url);
-    gfx_text(&font_sans20, 500 + (side - gfx_text_width(&font_sans20, "Scan to manage")) / 2,
-             100 + side + 2, "Scan to manage", EPD_BLACK);
+    gfx_text_wrapped(&font_sans20, 24, y, 440, todo, EPD_BLACK);
+    qr_block(EPD_WIDTH - 24 - 220, 90, 220, qr, caption, claim);   /* clear of the .local address */
     footer();
     show("connected", sig);
 }

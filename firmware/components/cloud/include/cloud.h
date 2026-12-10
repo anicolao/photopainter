@@ -52,5 +52,25 @@ bool cloud_id_token(char *out, size_t cap);
 /* Frame ID (anonymous UID) once known, else "". */
 const char *cloud_frame_id(void);
 
+/* ---- ownership (owner.c, docs/FRAME_OWNERSHIP_DESIGN.md) ---- */
+
+/* The frame's encryption public key (uncompressed P-256, base64), made on
+ * first use; "" if it can't be. Call once the network (and RNG) is up. */
+const char *cloud_enc_key(void);
+/* While the frame has no owner: keep a claim offer live and fill code (six
+ * capital letters) for the panel; returns true. Returns false once claimed,
+ * or if it can't tell (offline). Blocks for requests. */
+bool cloud_claim_code(char code[7]);
+/* Apply the owner's new secretSet/secretDeleted events; returns true if the
+ * owner asked for a factory reset. Blocks for the request. */
+bool cloud_sync_commands(void);
+/* Report, then erase NVS (Wi-Fi, identity, keys, secrets) and restart. */
+void cloud_factory_reset(void);
+/* Does url's origin have secrets? Content from it is private. */
+bool cloud_has_secrets(const char *url);
+/* Call set(ctx, "X-Frame-Secret-<name>", value) for each secret of url's
+ * origin; returns how many. */
+int cloud_secret_headers(const char *url, void (*set)(void *ctx, const char *header, const char *value), void *ctx);
+
 /* Supplied by the application: fills a status heartbeat. */
 void cloud_fill_status(cJSON *data);
