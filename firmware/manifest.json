@@ -10,13 +10,13 @@
       "version": "0.3.11-esp8266"
     },
     "photopainter": {
-      "commit": "5c538010cafb950d4ac5c9a2a9d5a8672bdabb24",
+      "commit": "ba40df20b2c5463f35720eabf6f4c46317223df6",
       "dirty": false,
-      "path": "photopainter/0.5.8.bin",
-      "publishedAt": "2026-12-09T16:06:23Z",
-      "sha256": "e23b700e710574e84bf145d7a8d94654c0f2620cf669b67f339119ffdb60a4df",
+      "path": "photopainter/0.5.9.bin",
+      "publishedAt": "2026-12-11T06:06:18Z",
+      "sha256": "47832ac11e318699508035ba5e901683e5295247ae16d32ea842e58e6f5fa57d",
       "size": 1314816,
-      "version": "0.5.8"
+      "version": "0.5.9"
     },
     "xiao13in3e": {
       "commit": "5c538010cafb950d4ac5c9a2a9d5a8672bdabb24",
