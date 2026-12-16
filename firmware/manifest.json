@@ -28,13 +28,13 @@
       "version": "0.5.11"
     },
     "xiao5in65f": {
-      "commit": "c47451c36fe6ceeb99d65538da23c0b8c2d437ea",
+      "commit": "d23974f8a25f4b63c037077a7f606bec6bb18e8c",
       "dirty": false,
-      "path": "xiao5in65f/0.5.10.bin",
-      "publishedAt": "2026-12-16T05:46:19Z",
-      "sha256": "389823cbb6507dc421312e501da6f1f94be33aec1da2c8f1a005a60032344978",
+      "path": "xiao5in65f/0.5.11.bin",
+      "publishedAt": "2026-12-16T08:24:15Z",
+      "sha256": "6e76132a824dfc25cdf12d4703a22ff8146cb08a4cec9de109aab9289ba94477",
       "size": 1249280,
-      "version": "0.5.10"
+      "version": "0.5.11"
     }
   },
   "v": 1
