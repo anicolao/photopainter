@@ -218,7 +218,7 @@ static void sleep_for(int seconds, const char *why) {
     ESP_LOGI(TAG, "sleeping %d s (%s), awake %lld ms", seconds, why, esp_timer_get_time() / 1000);
     if (!cloud_flush(20000)) ESP_LOGW(TAG, "sleeping with undelivered reports");
     esp_wifi_stop();
-    pmic_set_state(PMIC_STATE_ASLEEP);
+    pmic_sleep_prepare();
     esp_deep_sleep((uint64_t)seconds * 1000000ULL);
 }
 
