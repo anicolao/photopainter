@@ -19,13 +19,13 @@
       "version": "0.5.11"
     },
     "xiao13in3e": {
-      "commit": "c47451c36fe6ceeb99d65538da23c0b8c2d437ea",
+      "commit": "d23974f8a25f4b63c037077a7f606bec6bb18e8c",
       "dirty": false,
-      "path": "xiao13in3e/0.5.10.bin",
-      "publishedAt": "2026-12-16T05:46:17Z",
-      "sha256": "4fd8a7d0ffa639dd1758c7eff2bf0a4c05f5048a106c6567b10558bc63e54d8f",
+      "path": "xiao13in3e/0.5.11.bin",
+      "publishedAt": "2026-12-16T08:24:12Z",
+      "sha256": "48293420b4237099ca013ed578163f5132f9924398bfe3072890d87e3e24e5fa",
       "size": 1249280,
-      "version": "0.5.10"
+      "version": "0.5.11"
     },
     "xiao5in65f": {
       "commit": "c47451c36fe6ceeb99d65538da23c0b8c2d437ea",
