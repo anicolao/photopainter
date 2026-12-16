@@ -148,6 +148,11 @@ board has no secure boot or flash encryption.
 
 - ESP32-S3R8: 8 MB **octal** PSRAM, 16 MB flash, USB-Serial/JTAG console.
 - Panel SPI: DC 8, CS 9, SCK 10, MOSI 11, RST 12, BUSY 13 (low = busy).
-- AXP2101 on I2C SDA 47 / SCL 48 (0x34). ALDO rails must be switched on before
-  the panel will refresh; the stock firmware turns them off before it sleeps.
+- AXP2101 on I2C SDA 47 / SCL 48 (0x34). DCDC1 is the 3.3 V rail (ESP32, SD
+  card, SHTC3, RTC); ALDO4 is the panel's EPD_VCC and must be on before it
+  will refresh; ALDO3 feeds the audio codecs and microphones; ALDO1 and ALDO2
+  are unconnected. The PMIC keeps its rails through ESP deep sleep, so our
+  firmware turns ALDO1-3 off on every wake and ALDO4 off before sleeping (the
+  stock firmware turns them all off before it sleeps). An idle SD card draws
+  from DCDC1 all the time; leave the slot empty on battery.
 - Full colour refresh: about 20 s.

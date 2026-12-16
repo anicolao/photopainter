@@ -7,8 +7,9 @@
 #include "esp_err.h"
 
 /* Recover the I2C bus, verify the chip answers consistently, and (configure:
- * on a cold boot) set the charger and the 3.3 V rails the board's peripherals,
- * including the e-paper panel, run from. If the bus can't be verified nothing
+ * on a cold boot) set the charger and the 3.3 V rails the board's peripherals
+ * run from. Every init turns the panel's rail on and the audio and unused
+ * rails off. If the bus can't be verified nothing
  * is written and the battery readers below return "unavailable". */
 esp_err_t pmic_init(bool configure);
 /* Battery voltage in mV, or -1 if unavailable / no battery / implausible. */
@@ -26,6 +27,9 @@ int pmic_power_off_reason(void);
  * which survive an ESP reset but not a PMIC power loss. */
 enum { PMIC_STATE_AWAKE = 1, PMIC_STATE_ASLEEP = 2 };
 void pmic_set_state(int state);
+/* Just before deep sleep: turn off the panel's rail (pmic_init turns it back
+ * on) and record PMIC_STATE_ASLEEP. */
+void pmic_sleep_prepare(void);
 /* At init: 1 if our marker survived (the PMIC kept power since we last ran),
  * 0 if not (it powered up fresh), -1 unknown. */
 int pmic_kept_power(void);

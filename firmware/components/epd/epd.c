@@ -108,6 +108,8 @@ static esp_err_t bus_init(void) {
 esp_err_t epd_init(void) {
     esp_err_t err = bus_init();
     if (err != ESP_OK) return err;
+    gpio_set_pull_mode(PIN_BUSY, GPIO_PULLUP_ONLY);   /* epd_sleep() floats it */
+    gpio_set_level(PIN_CS, 1);                        /* and drives CS low */
     reset();
     if (wait_busy(5000) != ESP_OK) return ESP_ERR_TIMEOUT;
     vTaskDelay(pdMS_TO_TICKS(50));
@@ -178,4 +180,16 @@ esp_err_t epd_refresh(void) {
 
 void epd_sleep(void) {
     CMD(0x07, 0xA5);   /* deep sleep */
+    /* The panel's rail (EPD_VCC) is switched off before the ESP sleeps; a
+     * control line left high, or pulled up, would feed it through the
+     * controller's input protection instead. Drive them low (RST low holds
+     * the controller in reset meanwhile) and drop the pull-ups; epd_init()
+     * and reset() restore them. */
+    gpio_set_level(PIN_CS, 0);
+    gpio_set_level(PIN_DC, 0);
+    gpio_set_level(PIN_RST, 0);
+    gpio_set_pull_mode(PIN_CS, GPIO_FLOATING);
+    gpio_set_pull_mode(PIN_DC, GPIO_FLOATING);
+    gpio_set_pull_mode(PIN_RST, GPIO_FLOATING);
+    gpio_set_pull_mode(PIN_BUSY, GPIO_FLOATING);
 }

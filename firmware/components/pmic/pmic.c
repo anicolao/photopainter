@@ -37,6 +37,8 @@ static const char *TAG = "pmic";
 #define REG_ICC         0x62   /* bits4:0 constant charge current: 11 = 500 mA */
 #define REG_ITERM       0x63   /* bits3:0 termination current, 25 mA steps */
 
+#define ALDO4_EPD 0x08        /* REG_LDO_EN0 bit for ALDO4, the panel's EPD_VCC */
+
 #define CHIP_ID 0x4A
 #define MARKER  0x5A           /* in DATA_BUF[0]: we have set this PMIC up since it last powered on */
 
@@ -163,10 +165,17 @@ esp_err_t pmic_init(bool configure) {
         set_bits(REG_DC1_V, 0x1F, (3300 - 1500) / 100, "DC1 3.3 V");
         for (int i = 0; i < 4; i++) set_bits(REG_ALDO1_V + i, 0x1F, (3300 - 500) / 100, "ALDO 3.3 V");
         set_bits(REG_DCDC_EN, 0x01, 0x01, "DC1 on");
-        set_bits(REG_LDO_EN0, 0x0F, 0x0F, "ALDO1-4 on");
         set_bits(REG_ADC_EN, 0x01, 0x01, "battery ADC on");
         set_bits(REG_GAUGE_WDT, 0x09, 0x08, "gauge on, PMIC watchdog off");
     }
+    /* Rails (Waveshare schematic): ALDO3 feeds the audio codecs and
+     * microphones, which we never use; ALDO1 and ALDO2 feed nothing; ALDO4 is
+     * the panel's EPD_VCC. Waveshare's BSP turns all four on, and the PMIC
+     * keeps them on through deep sleep, where the audio parts alone draw
+     * milliamps. Every wake, not just a cold boot, so frames already running
+     * pick this up: audio and the unused rails off, the panel on for this
+     * wake (pmic_sleep_prepare() turns it off again). */
+    set_bits(REG_LDO_EN0, 0x0F, ALDO4_EPD, "ALDO4 (panel) on, ALDO1-3 off");
     wr(REG_DATA_BUF, MARKER);
     pmic_set_state(PMIC_STATE_AWAKE);
 
@@ -183,6 +192,13 @@ esp_err_t pmic_init(bool configure) {
 
 void pmic_set_state(int state) {
     wr(REG_DATA_BUF + 1, (uint8_t)state);
+}
+
+void pmic_sleep_prepare(void) {
+    /* The panel keeps its image unpowered and is reset and initialised
+     * before every refresh, so its rail can go off until the next wake. */
+    set_bits(REG_LDO_EN0, ALDO4_EPD, 0, "ALDO4 (panel) off for sleep");
+    pmic_set_state(PMIC_STATE_ASLEEP);
 }
 
 int pmic_battery_mv(void) {
@@ -283,6 +299,7 @@ bool pmic_charging(void) { return false; }
 int  pmic_power_on_reason(void) { return -1; }
 int  pmic_power_off_reason(void) { return -1; }
 void pmic_set_state(int state) { (void)state; }
+void pmic_sleep_prepare(void) {}
 int  pmic_kept_power(void) { return -1; }
 int  pmic_prev_state(void) { return -1; }
 
@@ -296,6 +313,7 @@ bool pmic_charging(void) { return false; }
 int  pmic_power_on_reason(void) { return -1; }
 int  pmic_power_off_reason(void) { return -1; }
 void pmic_set_state(int state) { (void)state; }
+void pmic_sleep_prepare(void) {}
 int  pmic_kept_power(void) { return -1; }
 int  pmic_prev_state(void) { return -1; }
 
