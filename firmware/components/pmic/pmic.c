@@ -37,7 +37,8 @@ static const char *TAG = "pmic";
 #define REG_ICC         0x62   /* bits4:0 constant charge current: 11 = 500 mA */
 #define REG_ITERM       0x63   /* bits3:0 termination current, 25 mA steps */
 
-#define ALDO4_EPD 0x08        /* REG_LDO_EN0 bit for ALDO4, the panel's EPD_VCC */
+#define ALDO3_AUDIO 0x04      /* REG_LDO_EN0 bit for ALDO3, the codecs' Audio_VCC */
+#define ALDO4_EPD   0x08      /* REG_LDO_EN0 bit for ALDO4, the panel's EPD_VCC */
 
 #define CHIP_ID 0x4A
 #define MARKER  0x5A           /* in DATA_BUF[0]: we have set this PMIC up since it last powered on */
@@ -168,14 +169,15 @@ esp_err_t pmic_init(bool configure) {
         set_bits(REG_ADC_EN, 0x01, 0x01, "battery ADC on");
         set_bits(REG_GAUGE_WDT, 0x09, 0x08, "gauge on, PMIC watchdog off");
     }
-    /* Rails (Waveshare schematic): ALDO3 feeds the audio codecs and
-     * microphones, which we never use; ALDO1 and ALDO2 feed nothing; ALDO4 is
-     * the panel's EPD_VCC. Waveshare's BSP turns all four on, and the PMIC
-     * keeps them on through deep sleep, where the audio parts alone draw
-     * milliamps. Every wake, not just a cold boot, so frames already running
-     * pick this up: audio and the unused rails off, the panel on for this
-     * wake (pmic_sleep_prepare() turns it off again). */
-    set_bits(REG_LDO_EN0, 0x0F, ALDO4_EPD, "ALDO4 (panel) on, ALDO1-3 off");
+    /* Rails (Waveshare schematic): ALDO1 and ALDO2 feed nothing; ALDO4 is
+     * the panel's EPD_VCC; ALDO3 feeds the audio codecs and microphones.
+     * ALDO3 must stay on even though we never use audio: the ES8311 and
+     * ES7210 share this I2C bus, and unpowered they clamp SDA low, after
+     * which the PMIC can't be reached to turn anything back on (0.5.10 did
+     * that; only a PMIC power cycle recovers). Every wake, not just a cold
+     * boot: ALDO1-2 off, ALDO3 on, the panel on for this wake
+     * (pmic_sleep_prepare() turns it off again). */
+    set_bits(REG_LDO_EN0, 0x0F, ALDO3_AUDIO | ALDO4_EPD, "ALDO3 (audio, I2C) and ALDO4 (panel) on, ALDO1-2 off");
     wr(REG_DATA_BUF, MARKER);
     pmic_set_state(PMIC_STATE_AWAKE);
 

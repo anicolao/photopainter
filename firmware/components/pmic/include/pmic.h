@@ -8,8 +8,9 @@
 
 /* Recover the I2C bus, verify the chip answers consistently, and (configure:
  * on a cold boot) set the charger and the 3.3 V rails the board's peripherals
- * run from. Every init turns the panel's rail on and the audio and unused
- * rails off. If the bus can't be verified nothing
+ * run from. Every init turns the panel's and the audio codecs' rails on (the
+ * codecs share the I2C bus and clamp it when unpowered) and the unused rails
+ * off. If the bus can't be verified nothing
  * is written and the battery readers below return "unavailable". */
 esp_err_t pmic_init(bool configure);
 /* Battery voltage in mV, or -1 if unavailable / no battery / implausible. */
