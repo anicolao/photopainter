@@ -64,7 +64,8 @@ UI. After that the frame deep-sleeps; each timer wake connects, checks the
 content URL (conditional GET; the panel is only redrawn when the image or
 the battery icon colour changes), sends one `status` record, waits for its
 reports to be delivered and sleeps again for the sooner of the server's
-`X-Next-Wake-In` and 5 minutes. If Wi-Fi is unavailable on a timer wake, the
+`X-Next-Wake-In` and 3 h 15 min (the hm weight chart wakes frames at fixed
+three-hourly slots, more often in the morning until the day's reading is in). If Wi-Fi is unavailable on a timer wake, the
 panel is left alone and the frame retries in 5 minutes; the setup screen only
 appears after a cold boot.
 

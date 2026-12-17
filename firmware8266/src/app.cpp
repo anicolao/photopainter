@@ -105,6 +105,10 @@ static void restore_clock(void) {
 }
 
 static void __attribute__((noreturn)) sleep_for(int secs, const char *why) {
+    /* the RTC timer's limit depends on this chip's clock calibration (~3.5 h);
+     * clamp before saving the clock, which assumes we sleep exactly secs */
+    uint64_t max_s = ESP.deepSleepMax() / 1000000ULL;
+    if ((uint64_t)secs > max_s) secs = (int)max_s;
     Serial.printf("app: deep sleep %d s (%s), awake %lu ms\n", secs, why, millis());
     app_remember_clock(secs);
     WiFi.disconnect(true);

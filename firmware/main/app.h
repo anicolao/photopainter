@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include "esp_wifi_types.h"
 
-#define FW_VERSION "0.5.11"
+#define FW_VERSION "0.5.12"
 #define MAX_SAVED 8
 #define MAX_SCAN  20
 
@@ -78,8 +78,11 @@ void screen_show_content(const char *sig, struct cJSON *extra, const char *image
 bool png_to_framebuffer(const uint8_t *png, size_t len, char *err, size_t errlen);
 
 /* ---- content.c ---- */
-/* Longest deep sleep between content checks (short while verifying the cycle). */
-#define CONTENT_MAX_SLEEP_S (5 * 60)
+/* Longest deep sleep between content checks. The server's X-Next-Wake-In sets
+ * the schedule (the weight chart's slots are three hours apart, pinned to the
+ * clock); this is a ceiling a little above that, so a slot is never cut short,
+ * and the interval for content that sends no schedule. */
+#define CONTENT_MAX_SLEEP_S (3 * 3600 + 15 * 60)
 /* Show the frame's content URL (or the Connected screen) once; blocks and
  * returns seconds until the next check: the sooner of the server's
  * X-Next-Wake-In and CONTENT_MAX_SLEEP_S. */
@@ -89,8 +92,9 @@ int content_run(const char *ssid, const char *ip);
 void app_stage(const char *stage, const char *detail);
 
 /* ---- ota.c: over-the-air updates (docs/OTA_DESIGN.md) ---- */
-/* Timer wakes between update checks (a cold boot always checks). */
-#define OTA_EVERY_WAKES 12
+/* Timer wakes between update checks (a cold boot always checks): every wake,
+ * now that wakes are hours apart. */
+#define OTA_EVERY_WAKES 1
 /* At startup: note whether this image is on probation, report a rollback. */
 void ota_boot(void);
 /* This image works (online, status delivered): cancel the rollback. */

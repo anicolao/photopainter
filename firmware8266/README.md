@@ -39,8 +39,9 @@ Restore it with `esptool --chip esp8266 -p PORT write-flash 0 backup.bin`.
 - **Power.** It runs from a battery and deep-sleeps between checks (GPIO16
   is wired to RST on this board, so the RTC timer wakes it). A timer wake goes
   straight to the saved network, checks the content (304 if unchanged),
-  reports one status record and sleeps again: about 18 s awake, every 5
-  minutes or sooner if the server's `X-Next-Wake-In` says so. If Wi-Fi is
+  reports one status record and sleeps again: about 15 s awake, as long
+  as the server's `X-Next-Wake-In` says, up to 3 h 15 min (and never past
+  the chip's own deep-sleep limit, about 3.5 h). If Wi-Fi is
   down on a timer wake the panel keeps its content and the frame retries in
   15 minutes; press the reset button to get the setup screen. Setup mode left
   unused for 30 minutes sleeps for an hour.
