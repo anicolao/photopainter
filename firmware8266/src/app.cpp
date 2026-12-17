@@ -5,15 +5,17 @@
  * a QR code on the panel and a captive-portal page for Wi-Fi configuration.
  *
  * It runs from a battery and deep-sleeps between content checks (GPIO16 is
- * wired to RST, so the RTC timer resets the chip to wake it). A timer wake
- * goes straight to the saved network, checks the content (refreshing the
+ * wired to RST, so the RTC timer resets the chip to wake it): every three
+ * hours on the hour, or sooner when the content server asks (app.h). A timer
+ * wake goes straight to the saved network, checks the content (refreshing the
  * panel only if it changed), reports one status record with the supply
  * voltage and sleeps again; boot and Wi-Fi events are reported only after a
- * real reset. Setup mode stays awake for the setup page but gives up after
- * SETUP_GIVE_UP_MS unused, so a frame left in setup doesn't drain the battery.
+ * real reset. Without Wi-Fi it shows the setup screen, saying until when
+ * setup is open and when it opens next, keeps setup open for a while
+ * (SETUP_OPEN_S, longer after a reset) and sleeps until the next whole hour,
+ * when it tries the saved networks again.
  *
- * Press the board's reset button to bring up setup mode when the saved
- * network is gone for good: timer wakes never replace the content with it.
+ * Press the board's reset button to bring up setup mode at any time.
  */
 #include "app.h"
 #include <Arduino.h>
@@ -43,18 +45,10 @@ static const struct { int mv, pct; } CURVE[] = {
     { 3750, 40 }, { 3710, 30 }, { 3670, 20 }, { 3610, 10 }, { 3500, 5 }, { 3300, 0 },
 };
 
-/* In setup mode with saved networks, look for them again this often (a router
- * that boots slower than the frame after a power cut). */
-#define SETUP_RETRY_MS (5UL * 60 * 1000)
-/* Setup mode unused this long: deep-sleep, then try again. */
-#define SETUP_GIVE_UP_MS (30UL * 60 * 1000)
-#define SETUP_SLEEP_S 3600
-/* Timer wake without Wi-Fi: keep the content, try again this much later. */
-#define RETRY_SLEEP_S 900
 
 static bool s_online, s_setup, s_woke;
 static char s_ssid[33], s_ip[16];
-static uint32_t s_setup_since;
+static uint32_t s_setup_close_ms, s_setup_open_ms;
 static int s_batt_mv = -1, s_batt_raw;   /* -1: no cell on A0 */
 
 /* Survives deep sleep and software restarts (RTC user memory). The first
@@ -116,6 +110,32 @@ static void __attribute__((noreturn)) sleep_for(int secs, const char *why) {
     delay(10);
     ESP.deepSleep((uint64_t)secs * 1000000ULL, WAKE_RF_DEFAULT);
     for (;;) delay(1000);
+}
+
+/* ------------------------------------------------------- wake schedule */
+
+static bool clock_now(time_t *now) {
+    *now = time(nullptr);
+    return cloud_clock_valid();   /* NTP, or carried across deep sleep */
+}
+
+/* Seconds until the whole hour nearest to approx_s from now (at most
+ * SLEEP_LIMIT_S away), so the frame's own wakes fall on the hour. Without
+ * the clock, approx_s. */
+static int to_whole_hour(int approx_s) {
+    time_t now;
+    if (!clock_now(&now)) return approx_s;
+    time_t t = (now + approx_s + 1800) / 3600 * 3600;
+    if (t - now > SLEEP_LIMIT_S) t -= 3600;
+    return (int)(t - now);
+}
+
+/* Seconds until the first whole hour at least margin_s from now; without the
+ * clock, fallback_s. */
+static int to_next_hour(int margin_s, int fallback_s) {
+    time_t now;
+    if (!clock_now(&now)) return fallback_s;
+    return (int)((now + margin_s + 3599) / 3600 * 3600 - now);
 }
 
 static void read_battery(void) {
@@ -307,17 +327,29 @@ static void identity(void) {
     netstore_ap_password(g_ap_pass, sizeof(g_ap_pass));
 }
 
+/* Open for a while, then sleep until the next whole hour and try the saved
+ * networks again (app_loop): someone who has to fix the Wi-Fi knows when to
+ * come back. A visitor keeps it open until they have been gone a while. */
 static void enter_setup(setup_info_t *info, const scan_entry_t *scan, int n_scan) {
+    int open_s = s_woke ? SETUP_OPEN_S : SETUP_OPEN_COLD_S;
+    time_t now;
+    info->open_min = open_s / 60;
+    if (clock_now(&now)) {
+        info->open_until = now + open_s;
+        info->next_open = (info->open_until + 5 * 60 + 3599) / 3600 * 3600;   /* as to_next_hour, then */
+    }
     WiFi.mode(WIFI_AP_STA);
     WiFi.softAP(g_ap_ssid, g_ap_pass);
     portal_set_scan(scan, n_scan);
     portal_start(true);
-    Serial.printf("app: setup mode: join '%s' (password '%s'), open http://192.168.4.1/\n", g_ap_ssid, g_ap_pass);
+    Serial.printf("app: setup mode for %d min: join '%s' (password '%s'), open http://192.168.4.1/\n",
+                  info->open_min, g_ap_ssid, g_ap_pass);
     s_deadline.detach();   /* setup mode stays awake on purpose */
     app_stage("setup", g_ap_ssid);
     screen_setup(info);
     s_setup = true;
-    s_setup_since = millis();
+    s_setup_open_ms = (uint32_t)open_s * 1000;
+    s_setup_close_ms = millis() + s_setup_open_ms;
 }
 
 /* ------------------------------------------------------------ setup/loop */
@@ -335,6 +367,9 @@ static void __attribute__((noreturn)) run_online(uint32_t connect_ms) {
     app_stage("ota", NULL);
     ota_check(!s_woke, s_rtc.wakes, s_batt_mv > 0 ? s_batt_mv : 0);
     int sleep_s = content_step(s_ssid, s_ip);   /* content, or the Connected screen */
+    /* the server's time if sooner, else our own heartbeat, on the hour */
+    int beat = to_whole_hour(HEARTBEAT_S);
+    if (sleep_s > beat) sleep_s = beat;
     app_stage("report", NULL);
     cJSON *st = cJSON_CreateObject();
     cJSON_AddStringToObject(st, "wake", s_woke ? "timer" : reset_reason());
@@ -358,6 +393,8 @@ static void __attribute__((noreturn)) run_online(uint32_t connect_ms) {
 
 void app_setup(void) {
     Serial.begin(115200);
+    setenv("TZ", FRAME_TZ, 1);   /* local time, for the setup screen */
+    tzset();
     s_woke = ESP.getResetInfoPtr()->reason == REASON_DEEP_SLEEP_AWAKE;
     read_battery();   /* before Wi-Fi: no radio load */
     rtc_load();
@@ -382,6 +419,7 @@ void app_setup(void) {
     int n_saved = netstore_load(saved, MAX_SAVED);
     Serial.printf("app: %d saved network(s)%s%s; heap %u\n", n_saved, n_saved ? ", first " : "", n_saved ? saved[0].ssid : "", ESP.getFreeHeap());
     uint32_t t_connect = 0;
+    const char *why_failed[MAX_SAVED] = {};
     if (s_woke) {
         /* timer wake: no scan, straight to the saved networks */
         for (int i = 0; i < n_saved && !s_online; i++) {
@@ -393,22 +431,33 @@ void app_setup(void) {
                 t_connect = millis() - t0;
                 strlcpy(s_ssid, saved[i].ssid, sizeof(s_ssid));
             } else {
+                why_failed[i] = why;
                 snprintf(s_rtc.missed_why, sizeof(s_rtc.missed_why), "%.20s: %s", saved[i].ssid, why);
             }
         }
         if (s_online) { free(saved); free(scan); run_online(t_connect); }
-        if (n_saved > 0) {
-            /* don't replace the content with the setup screen over a Wi-Fi blip */
-            s_rtc.missed++;
-            sleep_for(RETRY_SLEEP_S, "Wi-Fi unavailable");
-        }
+        /* no Wi-Fi: on to the setup screen (with when it is open), below */
+        if (n_saved > 0) { s_rtc.missed++; rtc_save(); }
     }
     int n_scan = wifi_scan(scan, MAX_SCAN);
     static setup_info_t info;   /* small; setup mode keeps pointing into it */
     memset(&info, 0, sizeof(info));
     info.reason = SETUP_FIRST_BOOT;
 
-    if (n_saved > 0) {
+    if (s_woke && n_saved > 0) {
+        /* just tried them all, above: report what happened */
+        for (int i = 0; i < n_saved; i++) {
+            bool seen = false;
+            for (int s = 0; s < n_scan; s++) seen |= !strcmp(scan[s].ssid, saved[i].ssid);
+            if (seen && why_failed[i]) {
+                info.failed[info.n_failed] = saved[i].ssid;
+                info.failed_why[info.n_failed++] = why_failed[i];
+            } else if (!seen) {
+                info.missing[info.n_missing++] = saved[i].ssid;
+            }
+        }
+        info.reason = info.n_failed ? SETUP_CONNECT_FAILED : SETUP_NOT_FOUND;
+    } else if (n_saved > 0) {
         /* try visible saved networks, strongest first */
         for (int s = 0; s < n_scan && !s_online; s++)
             for (int i = 0; i < n_saved && !s_online; i++) {
@@ -461,21 +510,10 @@ void app_setup(void) {
 void app_loop(void) {
     /* only setup mode gets here; online runs end in deep sleep */
     portal_loop();
-    static bool visited;
-    visited |= WiFi.softAPgetStationNum() > 0;
-    if (visited) return;
-    uint32_t idle = millis() - s_setup_since;
-    saved_net_t one;
-    bool have_saved = netstore_load(&one, 1) > 0;
-    if (idle > SETUP_GIVE_UP_MS || (have_saved && idle > SETUP_RETRY_MS && s_rtc.setup_restarts >= 5)) {
-        s_rtc.setup_restarts = 0;
-        sleep_for(SETUP_SLEEP_S, "setup mode unused");
-    }
-    if (have_saved && idle > SETUP_RETRY_MS) {
-        /* saved networks may come back (router slower to boot than us) */
-        Serial.println("app: retrying saved networks");
-        s_rtc.setup_restarts++;
-        rtc_save();
-        ESP.restart();
-    }
+    uint32_t now = millis();
+    /* a visitor keeps setup open until they have been gone a while */
+    if (WiFi.softAPgetStationNum() > 0 && (int32_t)(now + SETUP_OPEN_S * 1000UL - s_setup_close_ms) > 0)
+        s_setup_close_ms = now + SETUP_OPEN_S * 1000UL;
+    if ((int32_t)(now - s_setup_close_ms) > 0)
+        sleep_for(to_next_hour(5 * 60, 3600 - (int)(s_setup_open_ms / 1000)), "setup unused");
 }

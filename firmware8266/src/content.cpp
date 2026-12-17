@@ -17,11 +17,8 @@
 #include "gfx.h"
 #include "png.h"
 
-/* Longest wait between checks. The server's X-Next-Wake-In sets the schedule
- * (the weight chart's slots are three hours apart, pinned to the clock); this
- * is a ceiling a little above that, and the interval for content that sends no
- * schedule. Under the chip's deep-sleep limit (~3.5 h); sleep_for clamps to it. */
-#define CHECK_S       (3 * 3600 + 15 * 60)
+/* No X-Next-Wake-In: the frame's own heartbeat decides (app.cpp). */
+#define CHECK_S       SLEEP_LIMIT_S
 #define MIN_WAIT_S    60
 #define ERROR_WAIT_S  (5 * 60)
 #define MAX_IMAGE     (24 * 1024)  /* a 400x300 chart is ~2-3 KB */

@@ -176,3 +176,8 @@ const char *wifi_mgr_reason_str(uint8_t r) {
     default: return "connection failed";
     }
 }
+
+int wifi_mgr_ap_clients(void) {
+    wifi_sta_list_t l;
+    return s_ap_on && esp_wifi_ap_get_sta_list(&l) == ESP_OK ? l.num : 0;
+}

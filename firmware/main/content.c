@@ -31,7 +31,7 @@
 
 static const char *TAG = "content";
 
-#define HEARTBEAT_S   CONTENT_MAX_SLEEP_S
+#define NO_SCHEDULE_S CONTENT_MAX_SLEEP_S   /* no X-Next-Wake-In: the frame's own heartbeat decides */
 #define MIN_WAIT_S    60
 #define ERROR_WAIT_S  (5 * 60)
 /* largest PNG accepted: 512 KB, or a little over an uncompressed 4-bit frame on big panels */
@@ -189,7 +189,7 @@ static int fetch_and_show(const char *url) {
     esp_http_client_cleanup(c);
     free(auth);
     int fetch_ms = (int)((esp_timer_get_time() - t0) / 1000);
-    int wait = d.wake_in > 0 ? d.wake_in : HEARTBEAT_S;
+    int wait = d.wake_in > 0 ? d.wake_in : NO_SCHEDULE_S;
 
     if (status == 304) {
         ESP_LOGI(TAG, "unchanged (304); next check in %d s", wait);
@@ -248,7 +248,7 @@ static int fetch_and_show(const char *url) {
 /* One content step; returns seconds until the next one is due. */
 static int step(void) {
     char *url = malloc(MAX_URL + 1);
-    int wait = HEARTBEAT_S;
+    int wait = NO_SCHEDULE_S;
     app_stage("content-url", NULL);
     int r = url ? cloud_content_url(url, MAX_URL + 1) : -1;
     if (r < 0 && url && netstore_get_str("c_url", url, MAX_URL + 1) && url[0]) {
@@ -269,7 +269,7 @@ static int step(void) {
     }
     free(url);
     if (wait < MIN_WAIT_S) wait = MIN_WAIT_S;
-    if (wait > HEARTBEAT_S) wait = HEARTBEAT_S;
+    if (wait > NO_SCHEDULE_S) wait = NO_SCHEDULE_S;
     return wait;
 }
 
@@ -285,7 +285,7 @@ static void run_task(void *arg) {
 int content_run(const char *ssid, const char *ip) {
     strlcpy(s_ssid, ssid, sizeof(s_ssid));
     strlcpy(s_ip, ip, sizeof(s_ip));
-    run_t r = { .waiter = xTaskGetCurrentTaskHandle(), .wait = HEARTBEAT_S };
+    run_t r = { .waiter = xTaskGetCurrentTaskHandle(), .wait = NO_SCHEDULE_S };
     /* own task: TLS with certificate-bundle verification needs the stack */
     if (xTaskCreate(run_task, "content", 20480, &r, 3, NULL) != pdPASS) return MIN_WAIT_S;
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);

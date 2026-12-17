@@ -2,10 +2,26 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <time.h>
 #include "store.h"
 
 #define FW_VERSION "0.3.13-esp8266"
 #define MAX_SCAN 16
+
+/* Wake schedule. The frame wakes on its own every HEARTBEAT_S, moved to the
+ * nearest whole hour (so its wakes are predictable: 10:00, 13:00, ...), or
+ * sooner when the content server's X-Next-Wake-In asks (the weight chart:
+ * 07:00, then every few minutes until the day's reading is in). Never longer
+ * than SLEEP_LIMIT_S, nor than the chip's own deep-sleep limit (~3.5 h). */
+#define HEARTBEAT_S   (3 * 3600)
+#define SLEEP_LIMIT_S (3 * 3600 + 30 * 60)
+/* Without Wi-Fi the frame shows the setup screen and opens its setup network
+ * for this long (longer after a reset, when someone is likely at hand), then
+ * sleeps until the next whole hour and tries again. */
+#define SETUP_OPEN_S      (10 * 60)
+#define SETUP_OPEN_COLD_S (30 * 60)
+/* Local time for the times shown on the setup screen (POSIX TZ). */
+#define FRAME_TZ "EST5EDT,M3.2.0,M11.1.0"
 
 extern char g_device_id[5];      /* e.g. "9FE0" */
 extern char g_ap_ssid[33];
@@ -31,6 +47,9 @@ typedef struct {
     const char *missing[MAX_SAVED]; int n_missing; /* saved, not visible */
     const char *failed[MAX_SAVED]; int n_failed;   /* saved, visible, failed */
     const char *failed_why[MAX_SAVED];
+    int open_min;          /* setup stays open this long without a visitor */
+    time_t open_until;     /* ... until then, and opens again at next_open */
+    time_t next_open;      /* (both 0: the clock isn't set) */
 } setup_info_t;
 
 void screen_setup(const setup_info_t *info);

@@ -7,6 +7,7 @@
 #include <time.h>
 #include <stdarg.h>
 #include "store.h"
+#include "app.h"
 #include "certs.h"
 #include <umm_malloc/umm_heap_select.h>
 #include <StackThunk.h>
@@ -464,5 +465,6 @@ void cloud_init(void) {
 }
 
 void cloud_start(void) {
-    configTime(0, 0, "time.google.com", "pool.ntp.org", "time.cloudflare.com");
+    /* with our zone: configTime(0, 0, ...) would reset TZ to UTC (timestamps use gmtime either way) */
+    configTime(FRAME_TZ, "time.google.com", "pool.ntp.org", "time.cloudflare.com");
 }

@@ -63,11 +63,13 @@ A cold boot (power button, USB plug, flash) reports `boot` and
 UI. After that the frame deep-sleeps; each timer wake connects, checks the
 content URL (conditional GET; the panel is only redrawn when the image or
 the battery icon colour changes), sends one `status` record, waits for its
-reports to be delivered and sleeps again for the sooner of the server's
-`X-Next-Wake-In` and 3 h 15 min (the hm weight chart wakes frames at fixed
-three-hourly slots, more often in the morning until the day's reading is in). If Wi-Fi is unavailable on a timer wake, the
-panel is left alone and the frame retries in 5 minutes; the setup screen only
-appears after a cold boot.
+reports to be delivered and sleeps again: for the server's `X-Next-Wake-In` if
+that is sooner (the hm weight chart asks for 07:00, then every 15 or 10
+minutes until the day's reading is in), else for its own heartbeat of 3 hours,
+moved to the nearest whole hour. If Wi-Fi is unavailable, the frame shows
+the setup screen, saying until when setup is open and when it opens next, and
+opens setup for 10 minutes (30 after a cold boot; a visitor keeps it open),
+then sleeps until the next whole hour and tries again.
 
 ## Identity and security
 
