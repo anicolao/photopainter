@@ -1,10 +1,11 @@
 #pragma once
+#include <time.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 #include "esp_wifi_types.h"
 
-#define FW_VERSION "0.5.11"
+#define FW_VERSION "0.5.12"
 #define MAX_SAVED 8
 #define MAX_SCAN  20
 
@@ -46,6 +47,7 @@ int  wifi_mgr_scan(scan_entry_t *out, int max);         /* sorted by RSSI, dedup
  * disconnect reason code on failure. */
 bool wifi_mgr_connect(const char *ssid, const char *pass, int timeout_ms, uint8_t *reason);
 void wifi_mgr_start_ap(void);
+int  wifi_mgr_ap_clients(void);                          /* stations on our setup network */
 bool wifi_mgr_is_connected(void);
 void wifi_mgr_ip(char *out, size_t len);
 const char *wifi_mgr_reason_str(uint8_t reason);
@@ -61,6 +63,9 @@ typedef struct {
     const char *missing[MAX_SAVED]; int n_missing; /* saved, not visible */
     const char *failed[MAX_SAVED]; int n_failed;   /* saved, visible, failed */
     const char *failed_why[MAX_SAVED];
+    int open_min;          /* setup stays open this long without a visitor */
+    time_t open_until;     /* ... until then, and opens again at next_open */
+    time_t next_open;      /* (both 0: the clock isn't set) */
 } setup_info_t;
 
 void screen_setup(const setup_info_t *info);
@@ -78,8 +83,22 @@ void screen_show_content(const char *sig, struct cJSON *extra, const char *image
 bool png_to_framebuffer(const uint8_t *png, size_t len, char *err, size_t errlen);
 
 /* ---- content.c ---- */
-/* Longest deep sleep between content checks (short while verifying the cycle). */
-#define CONTENT_MAX_SLEEP_S (5 * 60)
+/* Wake schedule. The frame wakes on its own every HEARTBEAT_S, moved to the
+ * nearest whole hour (so its wakes are predictable: 10:00, 13:00, ...), or
+ * sooner when the content server's X-Next-Wake-In asks (the weight chart:
+ * 07:00, then every few minutes until the day's reading is in). Never longer
+ * than SLEEP_LIMIT_S. */
+#define HEARTBEAT_S   (3 * 3600)
+#define SLEEP_LIMIT_S (3 * 3600 + 30 * 60)
+/* What content_run returns when the server sets no schedule. */
+#define CONTENT_MAX_SLEEP_S SLEEP_LIMIT_S
+/* Without Wi-Fi the frame shows the setup screen and opens its setup network
+ * for this long (longer after a cold boot, when someone is likely at hand),
+ * then sleeps until the next whole hour and tries again. */
+#define SETUP_OPEN_S      (10 * 60)
+#define SETUP_OPEN_COLD_S (30 * 60)
+/* Local time for the times shown on the setup screen (POSIX TZ). */
+#define FRAME_TZ "EST5EDT,M3.2.0,M11.1.0"
 /* Show the frame's content URL (or the Connected screen) once; blocks and
  * returns seconds until the next check: the sooner of the server's
  * X-Next-Wake-In and CONTENT_MAX_SLEEP_S. */
@@ -89,8 +108,9 @@ int content_run(const char *ssid, const char *ip);
 void app_stage(const char *stage, const char *detail);
 
 /* ---- ota.c: over-the-air updates (docs/OTA_DESIGN.md) ---- */
-/* Timer wakes between update checks (a cold boot always checks). */
-#define OTA_EVERY_WAKES 12
+/* Timer wakes between update checks (a cold boot always checks): every wake,
+ * now that wakes are hours apart. */
+#define OTA_EVERY_WAKES 1
 /* At startup: note whether this image is on probation, report a rollback. */
 void ota_boot(void);
 /* This image works (online, status delivered): cancel the rollback. */

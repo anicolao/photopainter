@@ -17,7 +17,8 @@
 #include "gfx.h"
 #include "png.h"
 
-#define CHECK_S       (5 * 60)     /* longest wait between checks (mains powered) */
+/* No X-Next-Wake-In: the frame's own heartbeat decides (app.cpp). */
+#define CHECK_S       SLEEP_LIMIT_S
 #define MIN_WAIT_S    60
 #define ERROR_WAIT_S  (5 * 60)
 #define MAX_IMAGE     (24 * 1024)  /* a 400x300 chart is ~2-3 KB */

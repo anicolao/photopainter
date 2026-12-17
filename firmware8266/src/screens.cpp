@@ -53,9 +53,25 @@ static void footer(void) {
     gfx_text(&font_sans14, EPD_WIDTH - 8 - gfx_text_width(&font_sans14, buf), EPD_HEIGHT - 20, buf, EPD_BLACK);
 }
 
+#define DETAILS 400
+#define SIG 640
+
+/* When setup is open: shown first, so whoever is fixing the Wi-Fi knows when to come back. */
+static void open_times(const setup_info_t *in, char *out, size_t cap) {
+    if (in->open_until) {
+        struct tm a, b;
+        localtime_r(&in->open_until, &a);
+        localtime_r(&in->next_open, &b);
+        snprintf(out, cap, "Setup open until %02d:%02d; again at %02d:%02d, then hourly. ",
+                 a.tm_hour, a.tm_min, b.tm_hour, b.tm_min);
+    } else {
+        snprintf(out, cap, "Setup open for %d minutes; again in about an hour, then hourly. ", in->open_min);
+    }
+}
+
 void screen_setup(const setup_info_t *in) {
     char qr[96];
-    char *sig = (char *)malloc(512), *details = (char *)malloc(300);
+    char *sig = (char *)malloc(SIG), *details = (char *)malloc(DETAILS);
     if (!sig || !details) { free(sig); free(details); return; }
     snprintf(qr, sizeof(qr), "WIFI:T:WPA;S:%s;P:%s;;", g_ap_ssid, g_ap_pass);
 
@@ -64,26 +80,26 @@ void screen_setup(const setup_info_t *in) {
         in->reason == SETUP_NOT_FOUND  ? "None of the saved Wi-Fi networks are in range." :
                                          "Could not connect to the saved Wi-Fi network.";
 
-    details[0] = 0;
+    open_times(in, details, DETAILS);
     for (int i = 0; i < in->n_failed; i++)
-        snprintf(details + strlen(details), 300 - strlen(details), "%s: %s. ",
+        snprintf(details + strlen(details), DETAILS - strlen(details), "%s: %s. ",
                  in->failed[i], in->failed_why[i]);
     if (in->n_missing) {
-        strlcat(details, "Saved, not found: ", 300);
+        strlcat(details, "Saved, not found: ", DETAILS);
         for (int i = 0; i < in->n_missing; i++)
-            snprintf(details + strlen(details), 300 - strlen(details), "%s%s", i ? ", " : "", in->missing[i]);
-        strlcat(details, ". ", 300);
+            snprintf(details + strlen(details), DETAILS - strlen(details), "%s%s", i ? ", " : "", in->missing[i]);
+        strlcat(details, ". ", DETAILS);
     }
     if (in->n_nearby) {
-        strlcat(details, "Nearby: ", 300);
+        strlcat(details, "Nearby: ", DETAILS);
         for (int i = 0; i < in->n_nearby && i < 4; i++)
-            snprintf(details + strlen(details), 300 - strlen(details), "%s%s", i ? ", " : "", in->nearby[i].ssid);
-        strlcat(details, ".", 300);
+            snprintf(details + strlen(details), DETAILS - strlen(details), "%s%s", i ? ", " : "", in->nearby[i].ssid);
+        strlcat(details, ".", DETAILS);
     } else {
-        strlcat(details, "No Wi-Fi networks were visible.", 300);
+        strlcat(details, "No Wi-Fi networks were visible.", DETAILS);
     }
 
-    snprintf(sig, 512, "setup|%s|%s|%s|%s", qr, reason, details, FW_VERSION);
+    snprintf(sig, SIG, "setup|%s|%s|%s|%s", qr, reason, details, FW_VERSION);
     if (already_shown(sig)) { free(sig); free(details); return; }
 
     bool drawn = epd_render([&] {

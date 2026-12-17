@@ -65,8 +65,21 @@ static void footer(void) {
     gfx_text(&font_sans20, EPD_WIDTH - m - gfx_text_width(&font_sans20, buf), EPD_HEIGHT - m - 8, buf, EPD_BLACK);
 }
 
+/* When setup is open: shown first, so whoever is fixing the Wi-Fi knows when to come back. */
+static void open_times(const setup_info_t *in, char *out, size_t cap) {
+    if (in->open_until) {
+        struct tm a, b;
+        localtime_r(&in->open_until, &a);
+        localtime_r(&in->next_open, &b);
+        snprintf(out, cap, "Setup open until %02d:%02d; again at %02d:%02d, then hourly.\n",
+                 a.tm_hour, a.tm_min, b.tm_hour, b.tm_min);
+    } else {
+        snprintf(out, cap, "Setup open for %d minutes; again in about an hour, then hourly.\n", in->open_min);
+    }
+}
+
 void screen_setup(const setup_info_t *in) {
-    char sig[768], qr[128], buf[256];
+    char sig[900], qr[128], buf[256];
     snprintf(qr, sizeof(qr), "WIFI:T:WPA;S:%s;P:%s;;", g_ap_ssid, g_ap_pass);
 
     const char *reason =
@@ -75,7 +88,8 @@ void screen_setup(const setup_info_t *in) {
                                              "Could not connect to the saved Wi-Fi network.";
 
     /* details: what went wrong, and what is nearby */
-    char details[400] = "";
+    char details[520] = "";
+    open_times(in, details, sizeof(details));
     for (int i = 0; i < in->n_failed; i++)
         snprintf(details + strlen(details), sizeof(details) - strlen(details), "%s: %s.\n",
                  in->failed[i], in->failed_why[i]);

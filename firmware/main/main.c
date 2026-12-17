@@ -5,6 +5,8 @@
  */
 #include "app.h"
 #include <string.h>
+#include <stdlib.h>
+#include <sys/time.h>
 #include "esp_log.h"
 #include "esp_wifi.h"
 #include "nvs_flash.h"
@@ -148,8 +150,32 @@ static void report_wifi(const char *ssid, const char *ip, int64_t connect_us) {
 /* After a cold boot (power button, USB plug, flash) stay reachable this long
  * for the local web UI before the first sleep. */
 #define AWAKE_AFTER_COLD_BOOT_S 120
-/* Wi-Fi unavailable on a timer wake: keep the panel as is and retry. */
-#define RETRY_SLEEP_S (5 * 60)
+
+/* ------------------------------------------------------- wake schedule */
+
+static bool clock_now(time_t *now) {
+    *now = time(NULL);
+    return *now > 1735689600;   /* after 2025-01-01: set by SNTP, kept through deep sleep */
+}
+
+/* Seconds until the whole hour nearest to approx_s from now (at most
+ * SLEEP_LIMIT_S away), so the frame's own wakes fall on the hour. Without
+ * the clock, approx_s. */
+static int to_whole_hour(int approx_s) {
+    time_t now;
+    if (!clock_now(&now)) return approx_s;
+    time_t t = (now + approx_s + 1800) / 3600 * 3600;
+    if (t - now > SLEEP_LIMIT_S) t -= 3600;
+    return (int)(t - now);
+}
+
+/* Seconds until the first whole hour at least margin_s from now; without the
+ * clock, fallback_s. */
+static int to_next_hour(int margin_s, int fallback_s) {
+    time_t now;
+    if (!clock_now(&now)) return fallback_s;
+    return (int)((now + margin_s + 3599) / 3600 * 3600 - now);
+}
 
 static RTC_DATA_ATTR uint32_t s_wakes;   /* timer wakes since the last cold boot */
 /* timer wakes that couldn't get online since the last delivered status, and why */
@@ -230,6 +256,8 @@ static bool visible(const scan_entry_t *scan, int n, const char *ssid) {
 
 void app_main(void) {
     ESP_LOGI(TAG, "PhotoPainter firmware %s", FW_VERSION);
+    setenv("TZ", FRAME_TZ, 1);   /* local time, for the setup screen */
+    tzset();
     nvs_init();
     cloud_init();  /* queue events/log lines from here on; delivered once online */
     /* A timer wake from deep sleep is routine: it reports one status record
@@ -296,6 +324,9 @@ void app_main(void) {
                     app_stage("ota", NULL);
                     ota_check(!woke, s_wakes);
                     int sleep_s = content_run(saved[i].ssid, ip);   /* content, or the Connected screen */
+                    /* the server's time if sooner, else our own heartbeat, on the hour */
+                    int beat = to_whole_hour(HEARTBEAT_S);
+                    if (sleep_s > beat) sleep_s = beat;
                     app_stage("report", NULL);
                     cJSON *st = cJSON_CreateObject();
                     cJSON_AddStringToObject(st, "wake", woke ? "timer" : reset_reason());
@@ -331,12 +362,11 @@ void app_main(void) {
     }
 
     if (woke) {
-        /* don't replace the content with the setup screen over a Wi-Fi blip */
-        ESP_LOGW(TAG, "no Wi-Fi on timer wake; retrying later");
+        /* no Wi-Fi: show the setup screen (with when it is open) and open setup for a while */
+        ESP_LOGW(TAG, "no Wi-Fi on timer wake; opening setup for %d min", SETUP_OPEN_S / 60);
         s_missed++;
         if (info.n_failed) snprintf(s_missed_why, sizeof(s_missed_why), "%s: %s", info.failed[0], info.failed_why[0]);
         else snprintf(s_missed_why, sizeof(s_missed_why), "no saved network visible (%d networks seen)", n_scan);
-        sleep_for(RETRY_SLEEP_S, "Wi-Fi unavailable");
     }
 
     /* Setup mode (stays awake) */
@@ -347,7 +377,17 @@ void app_main(void) {
         if (!is_saved) nearby[info.n_nearby++] = scan[s];
     }
     info.nearby = nearby;
-    ESP_LOGI(TAG, "entering setup mode (reason %d)", info.reason);
+    /* Open for a while, then sleep until the next whole hour and try the
+     * saved networks again: someone who has to fix the Wi-Fi knows when to
+     * come back. A visitor keeps it open until they have been gone a while. */
+    int open_s = woke ? SETUP_OPEN_S : SETUP_OPEN_COLD_S;
+    time_t now;
+    info.open_min = open_s / 60;
+    if (clock_now(&now)) {
+        info.open_until = now + open_s;
+        info.next_open = (info.open_until + 5 * 60 + 3599) / 3600 * 3600;   /* as to_next_hour, then */
+    }
+    ESP_LOGI(TAG, "entering setup mode (reason %d) for %d min", info.reason, info.open_min);
     deadline_disarm();   /* setup mode stays awake on purpose */
     app_stage("setup", NULL);
     wifi_mgr_start_ap();
@@ -355,4 +395,12 @@ void app_main(void) {
     portal_start(true);
     screen_setup(&info);
     ESP_LOGI(TAG, "setup ready: join '%s' (password '%s'), open http://192.168.4.1/", g_ap_ssid, g_ap_pass);
+    int64_t close_us = esp_timer_get_time() + (int64_t)open_s * 1000000;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(5000));
+        int64_t t = esp_timer_get_time();
+        if (wifi_mgr_ap_clients() > 0 && t + (int64_t)SETUP_OPEN_S * 1000000 > close_us)
+            close_us = t + (int64_t)SETUP_OPEN_S * 1000000;
+        if (t > close_us) sleep_for(to_next_hour(5 * 60, 3600 - open_s), "setup unused");
+    }
 }

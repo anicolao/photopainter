@@ -74,7 +74,7 @@ nothing a signed-in admin-site user can write affects firmware.
 ## When a frame checks
 
 First thing once online, before any content work, on a cold boot and every
-12th timer wake (about hourly at the usual 5-minute interval): whatever
+timer wake (wakes are hours apart): whatever
 goes wrong later in a wake (content that hangs, a broken screen), a fixed
 release can still arrive. The check is one small HTTPS GET of
 `manifest.json`. If the

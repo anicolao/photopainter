@@ -29,8 +29,8 @@ background.
 
 - Shows the frame's content URL (an 800×480 indexed PNG, e.g. the hm weight
   chart) with a battery icon in the lower right (green > 60%, yellow 30–60%,
-  red < 30%), and deep-sleeps between checks (5 minutes for now). See the
-  wake cycle in `docs/ADMIN.md`.
+  red < 30%), and deep-sleeps between checks: every 3 hours on the hour, or sooner when the
+  content server's `X-Next-Wake-In` asks. See the wake cycle in `docs/ADMIN.md`.
 
 Over-the-air updates: see `docs/OTA_DESIGN.md`. Not yet: longer sleeps.
 
