@@ -43,6 +43,20 @@ export const FRAMES: Record<string, FrameConfig> = {
 		oldEvery: 100,
 		dayStartHour: 7,
 		dayEndHour: 22
+	},
+	// XIAO ESP32S3 + 5.65" ACeP 7-colour HAT (F), hung landscape
+	MBXPk4FQXCXsWqBlL88ASqFDPE03: {
+		name: 'Cottage',
+		width: 600,
+		height: 448,
+		panel: 'acep7',
+		orientation: 'landscape',
+		tz: 'America/Toronto',
+		periodMs: 3 * 3600 * 1000,
+		recent: 30,
+		oldEvery: 100,
+		dayStartHour: 7,
+		dayEndHour: 22
 	}
 };
 
